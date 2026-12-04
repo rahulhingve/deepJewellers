@@ -1,0 +1,23 @@
+name: Supabase Free-Tier Keep-Alive
+
+on:
+  schedule:
+    # Pings Supabase every 3 days so Free Tier never pauses during shop holidays
+    - cron: '0 6 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  ping-supabase:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Lightweight Supabase Health Ping
+        env:
+          SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
+          SUPABASE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ]; then
+            echo "VITE_SUPABASE_URL not configured in GitHub Variables/Secrets yet — skipping ping."
+            exit 0
+          fi
+          curl -fsSL -H "apikey: $SUPABASE_KEY" "$SUPABASE_URL/auth/v1/health"
+          echo "Supabase keep-alive OK!"

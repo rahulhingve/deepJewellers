@@ -1,0 +1,36 @@
+# Secrets & Environment (NEVER commit!)
+.env
+.env.*
+!.env.example
+.secrets/
+*.keystore
+*.jks
+*.key
+
+# Private shop brainstorming & personal photo files
+idea.md
+aichat.md
+*.jpeg
+*.jpg
+deep jewellers.png
+
+# Dependencies & Build Outputs
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Tauri & Rust Build Artifacts
+src-tauri/target/
+src-tauri/gen/
+src-tauri/WixTools/
+
+# Logs & Editor
+logs/
+*.log
+npm-debug.log*
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
