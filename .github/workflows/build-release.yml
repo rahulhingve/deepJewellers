@@ -162,7 +162,7 @@ jobs:
           RAW_APK=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name "*.apk" | head -n 1)
           echo "Found APK: $RAW_APK"
           mkdir -p release-apk
-          ALIGNED_APK="release-apk/aligned.apk"
+          ALIGNED_APK="/tmp/aligned.apk"
           TAG_LABEL="${GITHUB_REF_NAME:-${{ github.event.inputs.release_tag || 'v1.0.0' }}}"
           FINAL_APK="release-apk/Deep-Jewellers-${TAG_LABEL}-android.apk"
 
