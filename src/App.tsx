@@ -54,12 +54,19 @@ export const App: React.FC = () => {
     void init();
   }, [init]);
 
-  // Listen to online/offline connectivity & auto-sync on reconnect
+  // Listen to online/offline connectivity & auto-sync + auto-fetch rates on reconnect
   useEffect(() => {
     const onOnline = () => {
       setIsOnline(true);
-      if (useAppStore.getState().syncMeta.cloudEmail) {
-        void useAppStore.getState().syncNow(true);
+      const st = useAppStore.getState();
+      if (st.syncMeta.cloudEmail) {
+        void st.syncNow(true);
+      }
+      if (st.dailyRates.autoFetchOnline) {
+        const updatedToday = st.dailyRates.updatedAt.slice(0, 10) === new Date().toISOString().slice(0, 10);
+        if (st.dailyRates.source !== 'manual' || !updatedToday || !st.dailyRates.liveFetchedAt) {
+          void st.fetchLiveRatesNow(true);
+        }
       }
     };
     const onOffline = () => setIsOnline(false);
@@ -70,6 +77,25 @@ export const App: React.FC = () => {
       window.removeEventListener('offline', onOffline);
     };
   }, []);
+
+  // Auto-fetch live daily Gold/Silver/Platinum rates on app open if online & autoFetchOnline is ON
+  useEffect(() => {
+    if (!ready || !navigator.onLine) return;
+    const st = useAppStore.getState();
+    if (!st.dailyRates.autoFetchOnline) return;
+
+    const nowMs = Date.now();
+    const lastFetchMs = st.dailyRates.liveFetchedAt ? new Date(st.dailyRates.liveFetchedAt).getTime() : 0;
+    const isManualToday =
+      st.dailyRates.source === 'manual' &&
+      st.dailyRates.liveFetchedAt !== null &&
+      st.dailyRates.updatedAt.slice(0, 10) === new Date().toISOString().slice(0, 10);
+
+    // Fetch if never fetched live yet, or last live fetch was > 30 mins ago (respecting same-day manual edits)
+    if (!isManualToday && (!lastFetchMs || nowMs - lastFetchMs > 30 * 60 * 1000)) {
+      void st.fetchLiveRatesNow(true);
+    }
+  }, [ready]);
 
   // Periodic background sync every 60s when cloud is connected
   useEffect(() => {

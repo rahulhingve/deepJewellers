@@ -4,9 +4,9 @@ export type MakingMode = 'fixed' | 'per_gm' | 'percent';
 export type GstMode = 'cgst_sgst_3' | 'igst_3' | 'jobwork_5' | 'none';
 export type BillType = 'invoice' | 'estimate' | 'jobwork';
 export type PaymentMode = 'cash' | 'upi' | 'bank' | 'card' | 'udhaar' | 'split';
-export type PaperSize = 'a5' | 'a4' | 'a4_2up';
+export type PaperSize = 'a4' | 'a5' | 'a4_2up';
 export type PrintTheme = 'gold' | 'bw';
-export type AppLang = 'en' | 'hi';
+export type AppLang = 'en' | 'hi' | 'bilingual';
 export type DevicePlatform = 'windows' | 'android' | 'web';
 
 export interface ShopProfile {
@@ -51,6 +51,11 @@ export interface DailyRates {
   gold18kPaise: number; // per 10 gm
   silver999Paise: number; // per 1 kg
   silver925Paise: number; // per 10 gm
+  platinum950Paise: number; // per 10 gm
+  autoFetchOnline: boolean;
+  indiaDutyPct: number; // e.g. 6% Indian import duty / local bullion spread
+  source: 'live' | 'manual';
+  liveFetchedAt: string | null;
   updatedAt: string;
 }
 

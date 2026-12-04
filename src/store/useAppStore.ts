@@ -20,6 +20,7 @@ import type {
 import { calculateBill, formatRupees, getFinancialYear } from '@/lib/calc';
 import { computeBillHash } from '@/lib/crypto';
 import { createEmptyDatabase, loadDatabase, persistDatabase, type PersistedDatabase } from '@/lib/db/storage';
+import { fetchLiveIndianMetalRates } from '@/lib/liveRates';
 import { getDevicePlatform } from '@/lib/platform';
 import { runTwoWaySync } from '@/lib/sync/supabaseSync';
 import { uuidv7 } from '@/lib/uuid';
@@ -69,6 +70,7 @@ interface AppState {
 
   syncStatus: 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
   syncMessage: string;
+  fetchingRates: boolean;
   previewBillId: string | null;
   settingsUnlockedUntil: number;
   toasts: ToastMessage[];
@@ -84,6 +86,7 @@ interface AppState {
 
   updateShopProfile: (patch: Partial<ShopProfile>) => Promise<void>;
   updateDailyRates: (patch: Partial<DailyRates>) => Promise<void>;
+  fetchLiveRatesNow: (silent?: boolean, overrideDutyPct?: number) => Promise<void>;
   savePreset: (preset: Omit<ItemPreset, 'updatedAt'>) => Promise<void>;
   deletePreset: (presetId: string) => Promise<void>;
   upsertCustomer: (cust: Partial<Customer> & { name: string }) => Promise<Customer>;
@@ -186,6 +189,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   syncStatus: typeof navigator !== 'undefined' && navigator.onLine ? 'idle' : 'offline',
   syncMessage: '',
+  fetchingRates: false,
   previewBillId: null,
   settingsUnlockedUntil: 0,
   toasts: [],
@@ -239,11 +243,51 @@ export const useAppStore = create<AppState>((set, get) => ({
     const updated: DailyRates = {
       ...get().dailyRates,
       ...patch,
+      source: patch.source ?? 'manual',
       updatedAt: new Date().toISOString(),
     };
     const nextOutbox = enqueue(get().outbox, 'daily_rates', updated.id, updated);
     set({ dailyRates: updated, outbox: nextOutbox });
     await persistDatabase(snapshotStateToDb(get()));
+  },
+
+  fetchLiveRatesNow: async (silent = false, overrideDutyPct) => {
+    if (get().fetchingRates) return;
+    set({ fetchingRates: true });
+    try {
+      const dutyPct = overrideDutyPct ?? get().dailyRates.indiaDutyPct ?? 6;
+      const live = await fetchLiveIndianMetalRates(dutyPct);
+      const updated: DailyRates = {
+        ...get().dailyRates,
+        gold24kPaise: live.gold24kPaise,
+        gold22kPaise: live.gold22kPaise,
+        gold18kPaise: live.gold18kPaise,
+        silver999Paise: live.silver999Paise,
+        silver925Paise: live.silver925Paise,
+        platinum950Paise: live.platinum950Paise,
+        indiaDutyPct: dutyPct,
+        source: 'live',
+        liveFetchedAt: live.fetchedAt,
+        updatedAt: live.fetchedAt,
+      };
+      const nextOutbox = enqueue(get().outbox, 'daily_rates', updated.id, updated);
+      set({ dailyRates: updated, outbox: nextOutbox, fetchingRates: false });
+      await persistDatabase(snapshotStateToDb(get()));
+      if (!silent) {
+        get().notify(
+          `Live Gold, Silver & Platinum rates updated! (USD/INR ₹${live.usdToInr.toFixed(2)})`,
+          'success'
+        );
+      }
+    } catch (err) {
+      set({ fetchingRates: false });
+      if (!silent) {
+        get().notify(
+          err instanceof Error ? err.message : 'Live rate fetch nahi ho paya — manual rate use kar sakte hain.',
+          'error'
+        );
+      }
+    }
   },
 
   savePreset: async (preset) => {

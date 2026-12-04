@@ -69,9 +69,9 @@ export const DEFAULT_SHOP_PROFILE: ShopProfile = {
     'E. & O.E. Goods checked and received in good condition.',
     'All disputes are subject to Sonbhadra Jurisdiction.',
   ],
-  defaultPaperSize: 'a5',
+  defaultPaperSize: 'a4',
   defaultPrintTheme: 'gold',
-  defaultInvoiceLang: 'en',
+  defaultInvoiceLang: 'bilingual',
   showWatermark: true,
   showCopyTag: true,
   invoicePrefixWin: 'DJ',
@@ -89,6 +89,11 @@ export const DEFAULT_DAILY_RATES: DailyRates = {
   gold18kPaise: 7_950_000, // ₹79,500 / 10 gm
   silver999Paise: 9_500_000, // ₹95,000 / 1 kg
   silver925Paise: 95_000, // ₹950 / 10 gm
+  platinum950Paise: 4_200_000, // ₹42,000 / 10 gm
+  autoFetchOnline: true,
+  indiaDutyPct: 6,
+  source: 'manual',
+  liveFetchedAt: null,
   updatedAt: new Date().toISOString(),
 };
 
@@ -110,5 +115,6 @@ export const DEFAULT_ITEM_PRESETS: ItemPreset[] = [
   { id: 'preset-gold-coin', name: 'सोने का सिक्का (Gold Coin)', hsn: '7118', metal: 'gold', defaultPurity: 'Gold 24K (999)', defaultUnit: '10gm', active: true, updatedAt: nowIso },
   { id: 'preset-silver-coin', name: 'चाँदी का सिक्का (Silver Coin)', hsn: '7118', metal: 'silver', defaultPurity: 'Silver 999 (Fine)', defaultUnit: 'pcs', active: true, updatedAt: nowIso },
   { id: 'preset-silver-article', name: 'चाँदी के बर्तन / मूर्ति (Silver Article)', hsn: '7114', metal: 'silver', defaultPurity: 'Silver 925 (Sterling)', defaultUnit: '1kg', active: true, updatedAt: nowIso },
+  { id: 'preset-platinum-ring', name: 'प्लैटिनम अंगूठी (Platinum Ring)', hsn: '7113', metal: 'platinum', defaultPurity: 'Platinum 950', defaultUnit: '10gm', active: true, updatedAt: nowIso },
   { id: 'preset-repair', name: 'मरम्मत / पॉलिश (Repair / Job Work)', hsn: '9988', metal: 'other', defaultPurity: '', defaultUnit: 'pcs', active: true, updatedAt: nowIso },
 ];

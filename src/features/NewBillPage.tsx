@@ -245,6 +245,12 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
     !customerKyc.trim();
 
   const rateForPreset = (preset: ItemPreset): { rateRs: string; unit: RateUnit } => {
+    if (preset.metal === 'platinum') {
+      return {
+        rateRs: String(Math.round((dailyRates.platinum950Paise || 4_200_000) / 100)),
+        unit: preset.defaultUnit,
+      };
+    }
     if (preset.metal === 'silver') {
       if (preset.defaultUnit === '1kg') {
         return { rateRs: String(Math.round(dailyRates.silver999Paise / 100)), unit: '1kg' };

@@ -9,8 +9,10 @@ import {
   IndianRupee,
   Printer,
   Receipt,
+  RefreshCw,
   Settings,
   Users,
+  Wifi,
 } from 'lucide-react';
 import { formatPaise, formatRupees, rupeesToPaise } from '@/lib/calc';
 import { useAppStore } from '@/store/useAppStore';
@@ -23,8 +25,10 @@ interface HomeDashboardProps {
 export const HomeDashboard: React.FC<HomeDashboardProps> = ({ onQuickStartBill }) => {
   const shopProfile = useAppStore((s) => s.shopProfile);
   const dailyRates = useAppStore((s) => s.dailyRates);
+  const fetchingRates = useAppStore((s) => s.fetchingRates);
   const bills = useAppStore((s) => s.bills);
   const updateDailyRates = useAppStore((s) => s.updateDailyRates);
+  const fetchLiveRatesNow = useAppStore((s) => s.fetchLiveRatesNow);
   const setPreviewBillId = useAppStore((s) => s.setPreviewBillId);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const notify = useAppStore((s) => s.notify);
@@ -35,6 +39,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({ onQuickStartBill }
   const [g18, setG18] = useState(String(dailyRates.gold18kPaise / 100));
   const [s999, setS999] = useState(String(dailyRates.silver999Paise / 100));
   const [s925, setS925] = useState(String(dailyRates.silver925Paise / 100));
+  const [pt950, setPt950] = useState(String((dailyRates.platinum950Paise || 4_200_000) / 100));
+  const [dutyPct, setDutyPct] = useState(String(dailyRates.indiaDutyPct ?? 6));
 
   const todayStr = new Date().toISOString().slice(0, 10);
   const monthPrefix = todayStr.slice(0, 7);
@@ -59,20 +65,26 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({ onQuickStartBill }
     setG18(String(dailyRates.gold18kPaise / 100));
     setS999(String(dailyRates.silver999Paise / 100));
     setS925(String(dailyRates.silver925Paise / 100));
+    setPt950(String((dailyRates.platinum950Paise || 4_200_000) / 100));
+    setDutyPct(String(dailyRates.indiaDutyPct ?? 6));
     setEditingRates(true);
   };
 
   const handleSaveRates = async (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedDuty = Math.max(0, Math.min(20, parseFloat(dutyPct) || 0));
     await updateDailyRates({
       gold24kPaise: rupeesToPaise(g24),
       gold22kPaise: rupeesToPaise(g22),
       gold18kPaise: rupeesToPaise(g18),
       silver999Paise: rupeesToPaise(s999),
       silver925Paise: rupeesToPaise(s925),
+      platinum950Paise: rupeesToPaise(pt950),
+      indiaDutyPct: parsedDuty,
+      source: 'manual',
     });
     setEditingRates(false);
-    notify('Aaj ke Gold / Silver rates update ho gaye!', 'success');
+    notify('Manual Gold / Silver / Platinum rates save ho gaye!', 'success');
   };
 
   return (
@@ -135,39 +147,92 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({ onQuickStartBill }
 
       {/* Today's Rates Card */}
       <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4 sm:p-5 space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-[#FBF5E6] text-[#9E7320] flex items-center justify-center">
               <Coins className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="font-bold text-sm sm:text-base text-[#1E1B18]">Aaj Ka Bhav (Today&apos;s Gold &amp; Silver Rates)</h2>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="font-bold text-sm sm:text-base text-[#1E1B18]">
+                  Aaj Ka Bhav (Gold, Silver &amp; Platinum Rates)
+                </h2>
+                <span
+                  className={`text-[10.5px] px-2 py-0.5 rounded-full font-semibold ${
+                    dailyRates.source === 'live'
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : 'bg-amber-50 text-amber-800 border border-amber-200'
+                  }`}
+                >
+                  {dailyRates.source === 'live' ? 'Live Online ✓' : 'Manual Rate'}
+                </span>
+              </div>
               <p className="text-[11px] text-neutral-500">
-                Bill banate waqt ye rates apne aap fill ho jayenge • Last updated:{' '}
-                {new Date(dailyRates.updatedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                Bill me apne aap fill honge • Updated:{' '}
+                {new Date(dailyRates.updatedAt).toLocaleString('en-IN', {
+                  day: '2-digit',
+                  month: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })}
+                {dailyRates.source === 'live' ? ` • India Duty/Market +${dailyRates.indiaDutyPct ?? 6}%` : ''}
               </p>
             </div>
           </div>
+
           {!editingRates && (
-            <button
-              type="button"
-              onClick={openEditRates}
-              className="px-3 py-1.5 rounded-xl border border-[#DFD4B8] hover:bg-[#FAF8F4] text-xs font-semibold text-[#6E4F12] flex items-center gap-1.5"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-              Rate Badlein
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[#E7DEC8] bg-[#FAF8F4] text-[11px] font-semibold text-neutral-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={dailyRates.autoFetchOnline ?? true}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    void updateDailyRates({
+                      autoFetchOnline: checked,
+                      source: dailyRates.source,
+                    });
+                    if (checked && navigator.onLine) {
+                      void fetchLiveRatesNow(false);
+                    }
+                  }}
+                  className="accent-[#9E7320]"
+                />
+                <Wifi className="w-3 h-3 text-emerald-600" />
+                Auto Online
+              </label>
+
+              <button
+                type="button"
+                disabled={fetchingRates}
+                onClick={() => fetchLiveRatesNow(false)}
+                className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${fetchingRates ? 'animate-spin' : ''}`} />
+                {fetchingRates ? 'Fetching...' : 'Live Rate Lao'}
+              </button>
+
+              <button
+                type="button"
+                onClick={openEditRates}
+                className="px-3 py-1.5 rounded-xl border border-[#DFD4B8] hover:bg-[#FAF8F4] text-xs font-semibold text-[#6E4F12] flex items-center gap-1.5"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                Manual Edit
+              </button>
+            </div>
           )}
         </div>
 
         {!editingRates ? (
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
             {[
-              { label: 'Gold 24K', sub: 'per 10 gm', val: dailyRates.gold24kPaise, tone: 'bg-[#FBF6E8] border-[#E7D5A8]' },
+              { label: 'Gold 24K (999)', sub: 'per 10 gm', val: dailyRates.gold24kPaise, tone: 'bg-[#FBF6E8] border-[#E7D5A8]' },
               { label: 'Gold 22K (916)', sub: 'per 10 gm', val: dailyRates.gold22kPaise, tone: 'bg-[#FBF6E8] border-[#E7D5A8]' },
               { label: 'Gold 18K (750)', sub: 'per 10 gm', val: dailyRates.gold18kPaise, tone: 'bg-[#FAF8F4] border-[#E7DEC8]' },
               { label: 'Silver 999', sub: 'per 1 kg', val: dailyRates.silver999Paise, tone: 'bg-slate-50 border-slate-200' },
               { label: 'Silver 925', sub: 'per 10 gm', val: dailyRates.silver925Paise, tone: 'bg-slate-50 border-slate-200' },
+              { label: 'Platinum 950', sub: 'per 10 gm', val: dailyRates.platinum950Paise || 4_200_000, tone: 'bg-zinc-50 border-zinc-200' },
             ].map((r) => (
               <div key={r.label} className={`rounded-xl border p-3 ${r.tone}`}>
                 <div className="text-[11px] font-semibold text-neutral-600">{r.label}</div>
@@ -180,41 +245,58 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({ onQuickStartBill }
           </div>
         ) : (
           <form onSubmit={handleSaveRates} className="space-y-3 pt-1">
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5">
               {[
-                { label: 'Gold 24K (₹ / 10gm)', val: g24, set: setG24 },
-                { label: 'Gold 22K (₹ / 10gm)', val: g22, set: setG22 },
-                { label: 'Gold 18K (₹ / 10gm)', val: g18, set: setG18 },
-                { label: 'Silver 999 (₹ / 1kg)', val: s999, set: setS999 },
-                { label: 'Silver 925 (₹ / 10gm)', val: s925, set: setS925 },
+                { label: 'Gold 24K (₹/10g)', val: g24, set: setG24 },
+                { label: 'Gold 22K (₹/10g)', val: g22, set: setG22 },
+                { label: 'Gold 18K (₹/10g)', val: g18, set: setG18 },
+                { label: 'Silver 999 (₹/1kg)', val: s999, set: setS999 },
+                { label: 'Silver 925 (₹/10g)', val: s925, set: setS925 },
+                { label: 'Platinum 950 (₹/10g)', val: pt950, set: setPt950 },
+                { label: 'India Duty / Adj %', val: dutyPct, set: setDutyPct },
               ].map((f) => (
                 <label key={f.label} className="block space-y-1">
-                  <span className="text-xs font-medium text-neutral-600">{f.label}</span>
+                  <span className="text-[11px] font-medium text-neutral-600">{f.label}</span>
                   <input
                     type="number"
                     step="0.01"
                     value={f.val}
                     onChange={(e) => f.set(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] focus:border-[#9E7320] focus:outline-none text-sm font-semibold tabular-nums"
+                    className="w-full px-2.5 py-2 rounded-xl border border-[#DFD4B8] focus:border-[#9E7320] focus:outline-none text-sm font-semibold tabular-nums"
                   />
                 </label>
               ))}
             </div>
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setEditingRates(false)}
-                className="px-3.5 py-2 rounded-xl border border-neutral-200 text-xs font-semibold"
+                disabled={fetchingRates}
+                onClick={async () => {
+                  const d = Math.max(0, Math.min(20, parseFloat(dutyPct) || 0));
+                  await fetchLiveRatesNow(false, d);
+                  setEditingRates(false);
+                }}
+                className="px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold flex items-center gap-1.5"
               >
-                Cancel
+                <RefreshCw className={`w-3.5 h-3.5 ${fetchingRates ? 'animate-spin' : ''}`} />
+                Live Online Rate Se Bharo (+{dutyPct || 0}% Duty)
               </button>
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1.5"
-              >
-                <Check className="w-4 h-4" />
-                Save Rates
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingRates(false)}
+                  className="px-3.5 py-2 rounded-xl border border-neutral-200 text-xs font-semibold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-[#9E7320] hover:bg-[#825D15] text-white text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Check className="w-4 h-4" />
+                  Save Manual Rates
+                </button>
+              </div>
             </div>
           </form>
         )}

@@ -700,8 +700,8 @@ export const ReportsSettingsPage: React.FC = () => {
                         onChange={(e) => setDraft({ ...draft, defaultPaperSize: e.target.value as PaperSize })}
                         className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] bg-white text-sm"
                       >
+                        <option value="a4">A4 Full Page (Default)</option>
                         <option value="a5">A5 Portrait (Bill Book Size)</option>
-                        <option value="a4">A4 Full Page</option>
                         <option value="a4_2up">A4 Half (2 Copies: Original + Duplicate)</option>
                       </select>
                     </label>
@@ -723,8 +723,9 @@ export const ReportsSettingsPage: React.FC = () => {
                         onChange={(e) => setDraft({ ...draft, defaultInvoiceLang: e.target.value as AppLang })}
                         className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] bg-white text-sm"
                       >
-                        <option value="en">English</option>
-                        <option value="hi">हिन्दी + English</option>
+                        <option value="bilingual">हिन्दी + English (Both)</option>
+                        <option value="en">English Only</option>
+                        <option value="hi">हिन्दी (Pure Hindi)</option>
                       </select>
                     </label>
                   </div>

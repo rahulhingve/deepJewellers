@@ -51,30 +51,30 @@ const LABELS: Record<AppLang, Record<string, string>> = {
     authSign: 'Authorised Signatory',
   },
   hi: {
-    taxInvoice: 'TAX INVOICE / कर बीजक',
-    estimate: 'ESTIMATE / कच्चा अनुमान',
+    taxInvoice: 'कर बीजक (टैक्स इनवॉइस)',
+    estimate: 'कच्चा अनुमान (एस्टीमेट)',
     jobwork: 'जॉब वर्क / मरम्मत बिल',
-    origTag: 'ग्राहक प्रति (Original)',
-    dupTag: 'दुकान प्रति (Duplicate)',
-    invNo: 'बिल सं.',
-    estNo: 'अनुमान सं.',
+    origTag: 'ग्राहक प्रति',
+    dupTag: 'दुकान प्रति',
+    invNo: 'बिल संख्या',
+    estNo: 'अनुमान संख्या',
     invDate: 'दिनांक',
     supplyDate: 'सप्लाई दिनांक',
-    place: 'स्थान (Place)',
-    name: 'नाम',
+    place: 'सप्लाई का स्थान',
+    name: 'ग्राहक का नाम',
     mobile: 'मोबाइल',
     address: 'पता',
     sno: 'क्र.',
     desc: 'सामान का विवरण',
     hsn: 'HSN',
     qty: 'वज़न / मात्रा',
-    rate: 'दर (Rate)',
+    rate: 'दर',
     per: 'प्रति',
     amt: 'राशि (₹)',
-    itemsTotal: 'कुल राशि (Total)',
+    itemsTotal: 'कुल राशि',
     making: 'मजदूरी / अन्य शुल्क (+)',
-    discount: 'छूट (Discount −)',
-    taxable: 'कर योग्य राशि (Taxable)',
+    discount: 'छूट (−)',
+    taxable: 'कर योग्य राशि',
     roundOff: 'राउंड ऑफ',
     oldGold: 'पुराना सोना वापसी (−)',
     grandTotal: 'कुल बिल राशि',
@@ -86,6 +86,42 @@ const LABELS: Record<AppLang, Record<string, string>> = {
     signFor: 'वास्ते',
     authSign: 'अधिकृत हस्ताक्षर',
   },
+  bilingual: {
+    taxInvoice: 'TAX INVOICE / कर बीजक',
+    estimate: 'ESTIMATE / कच्चा अनुमान',
+    jobwork: 'JOB WORK / मरम्मत बिल',
+    origTag: 'Original / ग्राहक प्रति',
+    dupTag: 'Duplicate / दुकान प्रति',
+    invNo: 'Invoice No. / बिल सं.',
+    estNo: 'Estimate No. / अनुमान सं.',
+    invDate: 'Date / दिनांक',
+    supplyDate: 'Supply Date / सप्लाई तिथि',
+    place: 'Place / स्थान',
+    name: 'Name / नाम',
+    mobile: 'Mobile / मोबाइल',
+    address: 'Address / पता',
+    sno: 'S.No',
+    desc: 'Description / सामान विवरण',
+    hsn: 'HSN',
+    qty: 'Qty/Wt / वज़न',
+    rate: 'Rate / दर',
+    per: 'Per / प्रति',
+    amt: 'Amount / राशि (₹)',
+    itemsTotal: 'Total / कुल राशि',
+    making: 'Making / मजदूरी (+)',
+    discount: 'Discount / छूट (−)',
+    taxable: 'Taxable / कर योग्य',
+    roundOff: 'Round Off / राउंड ऑफ',
+    oldGold: 'Old Gold / पुराना सोना (−)',
+    grandTotal: 'Grand Total / कुल राशि',
+    netPayable: 'Net Payable / कुल देय',
+    estTotal: 'Estimated Total / अनुमानित राशि',
+    inWords: 'Amount in Words / राशि शब्दों में',
+    bankTitle: 'Bank & UPI / बैंक विवरण',
+    termsTitle: 'Terms & Conditions / नियम व शर्तें',
+    signFor: 'For / वास्ते',
+    authSign: 'Authorised Signatory / हस्ताक्षर',
+  },
 };
 
 function formatDisplayDate(isoDate: string): string {
@@ -96,15 +132,15 @@ function formatDisplayDate(isoDate: string): string {
 
 export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({ bill, onClose }) => {
   const shopProfile = useAppStore((s) => s.shopProfile);
-  const [paperSize, setPaperSize] = useState<PaperSize>(shopProfile.defaultPaperSize || 'a5');
+  const [paperSize, setPaperSize] = useState<PaperSize>(shopProfile.defaultPaperSize || 'a4');
   const [theme, setTheme] = useState<PrintTheme>(shopProfile.defaultPrintTheme || 'gold');
-  const [lang, setLang] = useState<AppLang>(shopProfile.defaultInvoiceLang || 'en');
+  const [lang, setLang] = useState<AppLang>(shopProfile.defaultInvoiceLang || 'bilingual');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
 
   useEffect(() => {
-    setPaperSize(shopProfile.defaultPaperSize || 'a5');
+    setPaperSize(shopProfile.defaultPaperSize || 'a4');
     setTheme(shopProfile.defaultPrintTheme || 'gold');
-    setLang(shopProfile.defaultInvoiceLang || 'en');
+    setLang(shopProfile.defaultInvoiceLang || 'bilingual');
   }, [bill?.id, shopProfile.defaultPaperSize, shopProfile.defaultPrintTheme, shopProfile.defaultInvoiceLang]);
 
   useEffect(() => {
@@ -416,7 +452,11 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({ bill, 
               <div className="inv-tint border inv-border rounded-sm px-2 py-1">
                 <div className={`${textXs} uppercase tracking-wide font-semibold inv-accent`}>{t.inWords}</div>
                 <div className={`${textSm} font-semibold text-neutral-900 mt-0.5 leading-snug`}>
-                  {lang === 'hi' ? `${wordsHi} (${wordsEn})` : wordsEn}
+                  {lang === 'bilingual'
+                    ? `${wordsEn} / ${wordsHi}`
+                    : lang === 'hi'
+                      ? wordsHi
+                      : wordsEn}
                 </div>
               </div>
 
@@ -572,7 +612,7 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({ bill, 
       <div className="no-print w-full max-w-4xl bg-white border border-[#E7DEC8] rounded-2xl p-3 mb-4 shadow-xl flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <div className="flex rounded-lg border border-[#E7DEC8] p-0.5 bg-[#FAF8F4]">
-            {(['a5', 'a4', 'a4_2up'] as PaperSize[]).map((ps) => (
+            {(['a4', 'a5', 'a4_2up'] as PaperSize[]).map((ps) => (
               <button
                 key={ps}
                 type="button"
@@ -581,7 +621,7 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({ bill, 
                   paperSize === ps ? 'bg-[#9E7320] text-white' : 'text-neutral-600 hover:text-neutral-900'
                 }`}
               >
-                {ps === 'a5' ? 'A5' : ps === 'a4' ? 'A4 Full' : '2-on-A4'}
+                {ps === 'a4' ? 'A4 Full' : ps === 'a5' ? 'A5' : '2-on-A4'}
               </button>
             ))}
           </div>
@@ -608,24 +648,24 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({ bill, 
           </div>
 
           <div className="flex rounded-lg border border-[#E7DEC8] p-0.5 bg-[#FAF8F4]">
-            <button
-              type="button"
-              onClick={() => setLang('en')}
-              className={`px-2.5 py-1 rounded-md font-semibold ${
-                lang === 'en' ? 'bg-[#9E7320] text-white' : 'text-neutral-600'
-              }`}
-            >
-              Eng
-            </button>
-            <button
-              type="button"
-              onClick={() => setLang('hi')}
-              className={`px-2.5 py-1 rounded-md font-semibold ${
-                lang === 'hi' ? 'bg-[#9E7320] text-white' : 'text-neutral-600'
-              }`}
-            >
-              हिन्दी
-            </button>
+            {(
+              [
+                { id: 'en', label: 'English' },
+                { id: 'hi', label: 'हिन्दी' },
+                { id: 'bilingual', label: 'Both (हिं+Eng)' },
+              ] as { id: AppLang; label: string }[]
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setLang(opt.id)}
+                className={`px-2.5 py-1 rounded-md font-semibold transition ${
+                  lang === opt.id ? 'bg-[#9E7320] text-white' : 'text-neutral-600 hover:text-neutral-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
         </div>
 
