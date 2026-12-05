@@ -1,6 +1,6 @@
 import type { DevicePlatform } from '@/types/models';
 
-export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.0.0';
+export const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '2.0.1';
 export const GITHUB_REPO = 'rahulhingve/deepJewellers';
 
 export interface AndroidNativeBridge {

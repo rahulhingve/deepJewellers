@@ -520,7 +520,7 @@ export function buildStandaloneInvoiceHtml(opts: RenderInvoiceHtmlOptions): stri
           shopTitle: '14.5px',
           logoCol: '56px',
           logoH: '52px',
-          metaCol: '142px',
+          metaCol: '156px',
           qrSize: '46px',
           pad: '6px',
           signH: '26px',
@@ -535,7 +535,7 @@ export function buildStandaloneInvoiceHtml(opts: RenderInvoiceHtmlOptions): stri
             shopTitle: '14px',
             logoCol: '56px',
             logoH: '48px',
-            metaCol: '170px',
+            metaCol: '192px',
             qrSize: '42px',
             pad: '5px',
             signH: '20px',
@@ -549,7 +549,7 @@ export function buildStandaloneInvoiceHtml(opts: RenderInvoiceHtmlOptions): stri
             shopTitle: '19px',
             logoCol: '78px',
             logoH: '72px',
-            metaCol: '205px',
+            metaCol: '228px',
             qrSize: '60px',
             pad: '9px',
             signH: '36px',
@@ -665,7 +665,7 @@ export function buildStandaloneInvoiceHtml(opts: RenderInvoiceHtmlOptions): stri
       z-index: 0;
     }
     .watermark img {
-      width: ${paperSize === 'a4' ? '230px' : '155px'};
+      width: ${paperSize === 'a4' ? '230px' : paperSize === 'a4_2up' ? '118px' : '155px'};
       height: auto;
       object-fit: contain;
       filter: ${palette.logoFilter};
@@ -698,10 +698,11 @@ export function buildStandaloneInvoiceHtml(opts: RenderInvoiceHtmlOptions): stri
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 4px ${sizing.pad};
+      padding: 5px ${sizing.pad};
       background: ${palette.tintDeep};
       border-bottom: 1px solid ${palette.border};
       font-size: ${sizing.xsFont};
+      line-height: 1.3;
     }
     .top-left, .top-right {
       flex: 1;
@@ -717,10 +718,11 @@ export function buildStandaloneInvoiceHtml(opts: RenderInvoiceHtmlOptions): stri
       background: ${palette.badgeBg};
       color: #ffffff;
       font-weight: 700;
-      letter-spacing: 0.6px;
-      padding: 2px 10px;
+      letter-spacing: 0.5px;
+      padding: 3px 11px;
       border-radius: 2px;
       white-space: nowrap;
+      line-height: 1.25;
     }
 
     .header-band {
@@ -789,8 +791,16 @@ export function buildStandaloneInvoiceHtml(opts: RenderInvoiceHtmlOptions): stri
     .meta-row {
       display: flex;
       justify-content: space-between;
+      align-items: flex-start;
       gap: 6px;
       margin-bottom: 2px;
+    }
+    .meta-row strong,
+    .meta-row span:last-child {
+      text-align: right;
+    }
+    .meta-row .num {
+      white-space: nowrap;
     }
     .meta-row:last-child { margin-bottom: 0; }
 
