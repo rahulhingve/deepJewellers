@@ -31,6 +31,7 @@ import {
   rupeesToPaise,
 } from '@/lib/calc';
 import { HSN_OPTIONS, INDIAN_STATES, PURITY_OPTIONS } from '@/lib/defaults';
+import { UI_COPY } from '@/lib/i18n';
 import { paiseToWordsEn, paiseToWordsHi } from '@/lib/numToWords';
 import { uuidv7 } from '@/lib/uuid';
 import { useAppStore } from '@/store/useAppStore';
@@ -86,6 +87,7 @@ function makeDraftRow(defaultGoldRatePaise: number): DraftRow {
 }
 
 export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice' }) => {
+  const uiLang = useAppStore((s) => s.uiLang);
   const dailyRates = useAppStore((s) => s.dailyRates);
   const shopProfile = useAppStore((s) => s.shopProfile);
   const presets = useAppStore((s) => s.presets);
@@ -94,6 +96,7 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
   const createBill = useAppStore((s) => s.createBill);
   const notify = useAppStore((s) => s.notify);
 
+  const t = UI_COPY[uiLang];
   const today = new Date().toISOString().slice(0, 10);
 
   const [billType, setBillType] = useState<BillType>(initialType);
@@ -104,7 +107,6 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
   );
   const [gstMode, setGstMode] = useState<GstMode>(initialType === 'estimate' ? 'none' : 'cgst_sgst_3');
 
-  // Customer fields
   const [selectedCustomerId, setSelectedCustomerId] = useState<string | null>(null);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -112,19 +114,16 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
   const [customerKyc, setCustomerKyc] = useState('');
   const [showCustDropdown, setShowCustDropdown] = useState(false);
 
-  // Line items & optional toggles
   const [rows, setRows] = useState<DraftRow[]>(() => [makeDraftRow(dailyRates.gold24kPaise)]);
   const [showAdvancedCols, setShowAdvancedCols] = useState(false);
   const [showOldGold, setShowOldGold] = useState(false);
   const [oldRows, setOldRows] = useState<OldGoldDraft[]>([]);
 
-  // Bill-level charges
   const [billOtherChargeRs, setBillOtherChargeRs] = useState('');
   const [discountRs, setDiscountRs] = useState('');
   const [targetTotalRs, setTargetTotalRs] = useState('');
   const [showReverseBox, setShowReverseBox] = useState(false);
 
-  // Payment
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('cash');
   const [customPaidRs, setCustomPaidRs] = useState('');
   const [splitCashRs, setSplitCashRs] = useState('');
@@ -139,20 +138,14 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
     else setGstMode('cgst_sgst_3');
   }, [initialType]);
 
-  // Customer autocomplete matches
   const matchedCustomers = useMemo(() => {
     const q = customerName.trim().toLowerCase();
-    if (!q || q.length < 1) return [];
+    if (!q) return [];
     return customers
-      .filter(
-        (c) =>
-          !c.deletedAt &&
-          (c.name.toLowerCase().includes(q) || (c.phone && c.phone.includes(q)))
-      )
+      .filter((c) => !c.deletedAt && (c.name.toLowerCase().includes(q) || (c.phone && c.phone.includes(q))))
       .slice(0, 5);
   }, [customerName, customers]);
 
-  // Previous udhaar of selected/typed customer
   const existingCustomerUdhaar = useMemo(() => {
     if (!selectedCustomerId && !customerName.trim()) return 0;
     return bills
@@ -166,7 +159,6 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
       .reduce((s, b) => s + b.balancePaise, 0);
   }, [bills, selectedCustomerId, customerName]);
 
-  // Convert draft rows to integer calculation inputs
   const itemInputs: BillItemInput[] = useMemo(
     () =>
       rows.map((r) => {
@@ -241,15 +233,12 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
   const needsPanWarning =
     billType !== 'estimate' &&
     paymentMode === 'cash' &&
-    effectivePaidPaise >= 20_000_000 && // ₹2,00,000
+    effectivePaidPaise >= 20_000_000 &&
     !customerKyc.trim();
 
   const rateForPreset = (preset: ItemPreset): { rateRs: string; unit: RateUnit } => {
     if (preset.metal === 'platinum') {
-      return {
-        rateRs: String(Math.round((dailyRates.platinum950Paise || 4_200_000) / 100)),
-        unit: preset.defaultUnit,
-      };
+      return { rateRs: String(Math.round((dailyRates.platinum950Paise || 4_200_000) / 100)), unit: preset.defaultUnit };
     }
     if (preset.metal === 'silver') {
       if (preset.defaultUnit === '1kg') {
@@ -284,7 +273,6 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
       makingMode: 'fixed',
       makingInput: '',
     };
-    // If single untouched row has empty weight, replace it cleanly; else append
     if (rows.length === 1 && !rows[0].netGm && !rows[0].grossGm) {
       setRows([newRow]);
     } else {
@@ -308,7 +296,7 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
   const handleReverseApply = () => {
     const targetPaise = rupeesToPaise(targetTotalRs);
     if (targetPaise <= 0) {
-      notify('Target final amount dalein (jaise 5000)', 'error');
+      notify('Enter a valid target amount.', 'error');
       return;
     }
     const rev = reverseCalculateForTargetTotal({
@@ -320,7 +308,7 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
     setBillOtherChargeRs(rev.billOtherChargePaise > 0 ? String(rev.billOtherChargePaise / 100) : '');
     setDiscountRs(rev.discountPaise > 0 ? String(rev.discountPaise / 100) : '');
     setShowReverseBox(false);
-    notify(`Reverse Calc applied → Final Invoice exact ${formatRupees(rev.invoiceTotalPaise, false)}!`, 'success');
+    notify(`Bill adjusted to ${formatRupees(rev.invoiceTotalPaise, false)}.`, 'success');
   };
 
   const addOldGoldRow = () => {
@@ -363,7 +351,7 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
       (i) => i.netMg > 0 || i.grossMg > 0 || (i.rateUnit === 'pcs' && i.ratePaise > 0)
     );
     if (validItems.length === 0 || calc.itemsSubtotalPaise <= 0) {
-      notify('Kam se kam 1 item ka weight aur rate dalein!', 'error');
+      notify('Enter weight and rate for at least one item.', 'error');
       return;
     }
     setSaving(true);
@@ -394,16 +382,15 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
             : undefined,
         notes,
       });
-      notify(`Bill ${saved.billNo} saved! Print preview open ho raha hai...`, 'success');
+      notify(`Bill ${saved.billNo} saved.`, 'success');
       resetForm();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Bill save error', 'error');
+      notify(err instanceof Error ? err.message : 'Unable to save bill', 'error');
     } finally {
       setSaving(false);
     }
   };
 
-  // F9 shortcut for Save & Print
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'F9') {
@@ -417,13 +404,13 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
 
   return (
     <div className="space-y-4">
-      {/* Top Bar: Bill Type Switcher + Date */}
-      <div className="bg-white border border-[#E7DEC8] rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5 bg-[#FAF8F4] p-1 rounded-xl border border-[#E7DEC8]">
+      {/* Top Bar */}
+      <div className="bg-white border border-[#E5DCC5] rounded-xl p-3 sm:p-3.5 shadow-[0_1px_2px_rgba(26,23,20,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="grid grid-cols-3 sm:flex items-center gap-1 bg-[#F8F5EE] p-1 rounded-lg border border-[#E5DCC5]">
           {[
-            { id: 'invoice' as BillType, label: 'Tax Invoice (पक्का बिल)' },
-            { id: 'estimate' as BillType, label: 'Estimate (कच्चा बिल)' },
-            { id: 'jobwork' as BillType, label: 'Job Work / Repair' },
+            { id: 'invoice' as BillType, label: t.newBill.taxInvoice },
+            { id: 'estimate' as BillType, label: t.newBill.estimate },
+            { id: 'jobwork' as BillType, label: t.newBill.jobWork },
           ].map((bt) => (
             <button
               key={bt.id}
@@ -434,10 +421,8 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
                 else if (bt.id === 'jobwork') setGstMode('jobwork_5');
                 else setGstMode('cgst_sgst_3');
               }}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                billType === bt.id
-                  ? 'bg-[#9E7320] text-white shadow-sm'
-                  : 'text-neutral-600 hover:text-neutral-900'
+              className={`h-8 px-2.5 rounded-md text-xs font-medium transition truncate ${
+                billType === bt.id ? 'bg-[#946B1B] text-white' : 'text-[#5C5446] hover:text-[#1A1714]'
               }`}
             >
               {bt.label}
@@ -445,24 +430,20 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <label className="flex items-center gap-1.5">
-            <span className="text-neutral-500 font-medium">Date:</span>
-            <input
-              type="date"
-              value={billDate}
-              onChange={(e) => {
-                setBillDate(e.target.value);
-                setSupplyDate(e.target.value);
-              }}
-              className="px-2.5 py-1.5 rounded-lg border border-[#DFD4B8] font-medium"
-            />
-          </label>
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 text-xs">
+          <input
+            type="date"
+            value={billDate}
+            onChange={(e) => {
+              setBillDate(e.target.value);
+              setSupplyDate(e.target.value);
+            }}
+            className="h-9 px-2.5 rounded-lg border border-[#DDD2B8] bg-white font-medium text-[#1A1714]"
+          />
           <select
             value={placeOfSupply}
             onChange={(e) => setPlaceOfSupply(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg border border-[#DFD4B8] bg-white font-medium max-w-[200px]"
-            title="Place of Supply"
+            className="h-9 px-2.5 rounded-lg border border-[#DDD2B8] bg-white font-medium text-[#1A1714] sm:max-w-[190px]"
           >
             <option value={`${shopProfile.city || 'Sonbhadra'}, U.P. (09)`}>
               {shopProfile.city || 'Sonbhadra'}, U.P. (09)
@@ -476,26 +457,24 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
         </div>
       </div>
 
-      {/* Main 2-Column Billing Workspace */}
+      {/* Main Workspace */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        {/* LEFT COLUMN (Customer + Items + Old Gold) */}
+        {/* Left: Customer + Items + Old Gold */}
         <div className="xl:col-span-8 space-y-4">
-          {/* Customer Card */}
-          <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4 space-y-3">
+          {/* Customer */}
+          <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 shadow-[0_1px_2px_rgba(26,23,20,0.04)] space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-[#1E1B18]">Grahak Details (Customer — Sirf Naam Bhi Kaafi Hai)</h3>
+              <h2 className="text-sm font-semibold text-[#1A1714]">{t.newBill.customerTitle}</h2>
               {existingCustomerUdhaar > 0 && (
-                <span className="px-2.5 py-1 rounded-full bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
-                  Purana Udhaar: {formatRupees(existingCustomerUdhaar, false)}
+                <span className="px-2.5 py-0.5 rounded-full bg-red-50 border border-red-200 text-[#B91C1C] text-xs font-medium">
+                  {t.newBill.previousDue}: {formatRupees(existingCustomerUdhaar, false)}
                 </span>
               )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
               <div className="relative">
-                <label className="block text-[11px] font-medium text-neutral-500 mb-1">
-                  Customer Name (Hindi / English)
-                </label>
+                <label className="block text-xs font-medium text-[#5C5446] mb-1">{t.newBill.name}</label>
                 <input
                   type="text"
                   value={customerName}
@@ -506,23 +485,23 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
                     setSelectedCustomerId(null);
                     setShowCustDropdown(true);
                   }}
-                  placeholder="e.g. अरुण / Rajesh"
-                  className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] focus:border-[#9E7320] focus:outline-none text-sm font-semibold"
+                  placeholder="Name (Hindi / English)"
+                  className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] focus:border-[#946B1B] focus:outline-none text-sm font-medium"
                 />
                 {showCustDropdown && matchedCustomers.length > 0 && (
-                  <div className="absolute z-20 left-0 right-0 mt-1 bg-white border border-[#DFD4B8] rounded-xl shadow-lg overflow-hidden">
+                  <div className="absolute z-20 left-0 right-0 mt-1 bg-white border border-[#DDD2B8] rounded-lg shadow-lg overflow-hidden">
                     {matchedCustomers.map((c) => (
                       <button
                         key={c.id}
                         type="button"
                         onMouseDown={() => handleSelectCustomer(c)}
-                        className="w-full px-3 py-2 text-left hover:bg-[#FBF5E6] flex items-center justify-between text-xs border-b last:border-none border-neutral-100"
+                        className="w-full px-3 py-2 text-left hover:bg-[#FAF4E4] flex items-center justify-between text-xs border-b last:border-none border-[#F2ECE0]"
                       >
-                        <span className="font-semibold text-[#1E1B18] flex items-center gap-1.5">
-                          <UserCheck className="w-3.5 h-3.5 text-[#9E7320]" />
+                        <span className="font-medium text-[#1A1714] flex items-center gap-1.5">
+                          <UserCheck className="w-3.5 h-3.5 text-[#946B1B]" />
                           {c.name}
                         </span>
-                        <span className="text-neutral-500 tabular-nums">{c.phone || c.address}</span>
+                        <span className="text-[#736A5B] tabular-nums">{c.phone || c.address}</span>
                       </button>
                     ))}
                   </div>
@@ -530,82 +509,83 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-neutral-500 mb-1">Mobile (Optional)</label>
+                <label className="block text-xs font-medium text-[#5C5446] mb-1">{t.newBill.mobile}</label>
                 <input
                   type="tel"
                   value={customerPhone}
                   onChange={(e) => setCustomerPhone(e.target.value)}
-                  placeholder="WhatsApp ke liye"
-                  className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] focus:border-[#9E7320] focus:outline-none text-sm tabular-nums"
+                  placeholder={t.common.optional}
+                  className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] focus:border-[#946B1B] focus:outline-none text-sm tabular-nums"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-neutral-500 mb-1">Address (Optional)</label>
+                <label className="block text-xs font-medium text-[#5C5446] mb-1">{t.newBill.address}</label>
                 <input
                   type="text"
                   value={customerAddress}
                   onChange={(e) => setCustomerAddress(e.target.value)}
-                  placeholder="Gaon / Bazaar"
-                  className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] focus:border-[#9E7320] focus:outline-none text-sm"
+                  placeholder={t.common.optional}
+                  className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] focus:border-[#946B1B] focus:outline-none text-sm"
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-medium text-neutral-500 mb-1">Aadhaar / PAN (Optional)</label>
+                <label className="block text-xs font-medium text-[#5C5446] mb-1">{t.newBill.kyc}</label>
                 <input
                   type="text"
                   value={customerKyc}
                   onChange={(e) => setCustomerKyc(e.target.value.toUpperCase())}
-                  placeholder="PAN (≥₹2L cash)"
-                  className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] focus:border-[#9E7320] focus:outline-none text-sm uppercase"
+                  placeholder={t.common.optional}
+                  className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] focus:border-[#946B1B] focus:outline-none text-sm uppercase"
                 />
               </div>
             </div>
           </div>
 
-          {/* Items Card */}
-          <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4 space-y-3.5">
+          {/* Items */}
+          <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 shadow-[0_1px_2px_rgba(26,23,20,0.04)] space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-[#1E1B18]">Saman / Ornaments</h3>
+              <h2 className="text-sm font-semibold text-[#1A1714]">{t.newBill.itemsTitle}</h2>
               <button
                 type="button"
                 onClick={() => setShowAdvancedCols((v) => !v)}
-                className="text-xs font-semibold text-[#7A5714] bg-[#FBF5E6] hover:bg-[#F5E9CC] px-3 py-1.5 rounded-lg flex items-center gap-1"
+                className="h-8 px-2.5 rounded-lg bg-[#FAF4E4] hover:bg-[#F3E5C2] text-[#6B4E12] text-xs font-medium flex items-center gap-1"
               >
                 {showAdvancedCols ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                Gross/Stone Wt, Purity, HUID &amp; Item Making
+                {t.newBill.moreOptions}
               </button>
             </div>
 
-            {/* Quick-Add Preset Chips */}
-            <div className="flex flex-wrap gap-1.5">
-              {presets.filter((p) => p.active).slice(0, 10).map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => applyPresetToNewOrBlankRow(preset)}
-                  className="px-2.5 py-1 rounded-full text-xs font-medium border border-[#E6D7B3] bg-[#FFFDF8] hover:bg-[#FBF5E6] text-[#5F420B] transition"
-                >
-                  + {preset.name.split(' (')[0]}
-                </button>
-              ))}
+            {/* Quick Presets */}
+            <div className="flex overflow-x-auto sm:flex-wrap gap-1.5 pb-1 sm:pb-0">
+              {presets
+                .filter((p) => p.active)
+                .slice(0, 10)
+                .map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => applyPresetToNewOrBlankRow(preset)}
+                    className="px-2.5 py-1 rounded-full text-xs font-medium border border-[#E5DCC5] bg-[#F8F5EE] hover:bg-[#FAF4E4] text-[#4B370D] whitespace-nowrap transition"
+                  >
+                    + {preset.name.split(' (')[0]}
+                  </button>
+                ))}
             </div>
 
-            {/* Line Item Cards (Mobile-Friendly & Desktop Clean) */}
             <div className="space-y-3">
               {rows.map((row, idx) => {
                 const computed = calc.items[idx];
                 return (
                   <div
                     key={row.id}
-                    className="rounded-xl border border-[#E7DEC8] bg-[#FAF8F4]/70 p-3 space-y-2.5"
+                    className="rounded-lg border border-[#E5DCC5] bg-[#F8F5EE]/70 p-3 space-y-2.5"
                   >
                     <div className="grid grid-cols-12 gap-2 items-end">
-                      {/* Item Description with Datalist presets */}
                       <div className="col-span-12 sm:col-span-4">
-                        <label className="block text-[11px] font-medium text-neutral-500 mb-1">
-                          #{idx + 1} Description (Chunein ya Likhein)
+                        <label className="block text-xs font-medium text-[#5C5446] mb-1">
+                          #{idx + 1} Description
                         </label>
                         <input
                           list="dj-item-presets"
@@ -627,18 +607,16 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
                               updateRow(row.id, { description: val });
                             }
                           }}
-                          placeholder="सोने का जेवर / Gold Ring"
-                          className="w-full px-2.5 py-2 rounded-lg border border-[#DFD4B8] bg-white text-sm font-semibold focus:border-[#9E7320] focus:outline-none"
+                          className="w-full h-10 px-2.5 rounded-lg border border-[#DDD2B8] bg-white text-sm font-medium focus:border-[#946B1B] focus:outline-none"
                         />
                       </div>
 
-                      {/* HSN */}
                       <div className="col-span-4 sm:col-span-2">
-                        <label className="block text-[11px] font-medium text-neutral-500 mb-1">HSN</label>
+                        <label className="block text-xs font-medium text-[#5C5446] mb-1">HSN</label>
                         <select
                           value={row.hsn}
                           onChange={(e) => updateRow(row.id, { hsn: e.target.value })}
-                          className="w-full px-2 py-2 rounded-lg border border-[#DFD4B8] bg-white text-sm font-medium"
+                          className="w-full h-10 px-2 rounded-lg border border-[#DDD2B8] bg-white text-sm"
                         >
                           {HSN_OPTIONS.map((h) => (
                             <option key={h.code} value={h.code}>
@@ -648,10 +626,9 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
                         </select>
                       </div>
 
-                      {/* Weight (gm) or Pcs */}
                       <div className="col-span-8 sm:col-span-2">
-                        <label className="block text-[11px] font-medium text-neutral-500 mb-1">
-                          {row.rateUnit === 'pcs' ? 'Qty (Pcs)' : 'Weight (gm)'}
+                        <label className="block text-xs font-medium text-[#5C5446] mb-1">
+                          {row.rateUnit === 'pcs' ? 'Qty' : 'Weight (gm)'}
                         </label>
                         {row.rateUnit === 'pcs' ? (
                           <input
@@ -659,7 +636,7 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
                             min={1}
                             value={row.pcsCount}
                             onChange={(e) => updateRow(row.id, { pcsCount: e.target.value })}
-                            className="w-full px-2.5 py-2 rounded-lg border border-[#DFD4B8] bg-white text-sm font-bold tabular-nums focus:border-[#9E7320] focus:outline-none"
+                            className="w-full h-10 px-2.5 rounded-lg border border-[#DDD2B8] bg-white text-sm font-semibold tabular-nums focus:border-[#946B1B] focus:outline-none"
                           />
                         ) : (
                           <input
@@ -670,30 +647,28 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
                             disabled={Boolean(row.grossGm)}
                             onChange={(e) => updateRow(row.id, { netGm: e.target.value })}
                             placeholder="0.400"
-                            className="w-full px-2.5 py-2 rounded-lg border border-[#DFD4B8] bg-white disabled:bg-neutral-100 text-sm font-bold tabular-nums focus:border-[#9E7320] focus:outline-none"
+                            className="w-full h-10 px-2.5 rounded-lg border border-[#DDD2B8] bg-white disabled:bg-neutral-100 text-sm font-semibold tabular-nums focus:border-[#946B1B] focus:outline-none"
                           />
                         )}
                       </div>
 
-                      {/* Rate */}
                       <div className="col-span-7 sm:col-span-2">
-                        <label className="block text-[11px] font-medium text-neutral-500 mb-1">Rate (₹)</label>
+                        <label className="block text-xs font-medium text-[#5C5446] mb-1">Rate (₹)</label>
                         <input
                           type="number"
                           step="1"
                           value={row.rateRs}
                           onChange={(e) => updateRow(row.id, { rateRs: e.target.value })}
-                          className="w-full px-2.5 py-2 rounded-lg border border-[#DFD4B8] bg-white text-sm font-semibold tabular-nums focus:border-[#9E7320] focus:outline-none"
+                          className="w-full h-10 px-2.5 rounded-lg border border-[#DDD2B8] bg-white text-sm font-medium tabular-nums focus:border-[#946B1B] focus:outline-none"
                         />
                       </div>
 
-                      {/* Per Unit */}
                       <div className="col-span-5 sm:col-span-2">
-                        <label className="block text-[11px] font-medium text-neutral-500 mb-1">Per</label>
+                        <label className="block text-xs font-medium text-[#5C5446] mb-1">Per</label>
                         <select
                           value={row.rateUnit}
                           onChange={(e) => updateRow(row.id, { rateUnit: e.target.value as RateUnit })}
-                          className="w-full px-2 py-2 rounded-lg border border-[#DFD4B8] bg-white text-sm font-medium"
+                          className="w-full h-10 px-2 rounded-lg border border-[#DDD2B8] bg-white text-sm"
                         >
                           <option value="10gm">10 gm</option>
                           <option value="1gm">1 gm</option>
@@ -703,70 +678,69 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
                       </div>
                     </div>
 
-                    {/* Optional Advanced Row (Gross/Stone, Purity, HUID, Per-Item Making) */}
                     {showAdvancedCols && (
-                      <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 pt-2 border-t border-dashed border-[#DFD4B8]">
+                      <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 pt-2 border-t border-dashed border-[#DDD2B8]">
                         <div>
-                          <label className="block text-[10.5px] text-neutral-500 mb-0.5">Gross Wt (gm)</label>
+                          <label className="block text-xs text-[#736A5B] mb-1">Gross (gm)</label>
                           <input
                             type="number"
                             step="0.001"
                             value={row.grossGm}
                             onChange={(e) => updateRow(row.id, { grossGm: e.target.value })}
-                            placeholder="Optional"
-                            className="w-full px-2 py-1.5 rounded-lg border border-[#DFD4B8] bg-white text-xs tabular-nums"
+                            placeholder="0.000"
+                            className="w-full h-9 px-2 rounded-lg border border-[#DDD2B8] bg-white text-xs tabular-nums"
                           />
                         </div>
                         <div>
-                          <label className="block text-[10.5px] text-neutral-500 mb-0.5">Stone / Less (gm)</label>
+                          <label className="block text-xs text-[#736A5B] mb-1">Stone (gm)</label>
                           <input
                             type="number"
                             step="0.001"
                             value={row.stoneGm}
                             onChange={(e) => updateRow(row.id, { stoneGm: e.target.value })}
                             placeholder="0.000"
-                            className="w-full px-2 py-1.5 rounded-lg border border-[#DFD4B8] bg-white text-xs tabular-nums"
+                            className="w-full h-9 px-2 rounded-lg border border-[#DDD2B8] bg-white text-xs tabular-nums"
                           />
                         </div>
                         <div>
-                          <label className="block text-[10.5px] text-neutral-500 mb-0.5">Purity (Optional)</label>
+                          <label className="block text-xs text-[#736A5B] mb-1">Purity</label>
                           <select
                             value={row.purity}
                             onChange={(e) => updateRow(row.id, { purity: e.target.value })}
-                            className="w-full px-2 py-1.5 rounded-lg border border-[#DFD4B8] bg-white text-xs"
+                            className="w-full h-9 px-2 rounded-lg border border-[#DDD2B8] bg-white text-xs"
                           >
                             {PURITY_OPTIONS.map((p) => (
                               <option key={p} value={p}>
-                                {p || '— Blank —'}
+                                {p || '—'}
                               </option>
                             ))}
                           </select>
                         </div>
                         <div>
-                          <label className="block text-[10.5px] text-neutral-500 mb-0.5">HUID (6-char)</label>
+                          <label className="block text-xs text-[#736A5B] mb-1">HUID</label>
                           <input
                             type="text"
                             maxLength={6}
                             value={row.huid}
                             onChange={(e) => updateRow(row.id, { huid: e.target.value.toUpperCase() })}
-                            placeholder="Optional"
-                            className="w-full px-2 py-1.5 rounded-lg border border-[#DFD4B8] bg-white text-xs uppercase font-mono"
+                            placeholder="6-char"
+                            className="w-full h-9 px-2 rounded-lg border border-[#DDD2B8] bg-white text-xs uppercase font-mono"
                           />
                         </div>
                         <div>
-                          <label className="block text-[10.5px] text-neutral-500 mb-0.5">Item Making Type</label>
+                          <label className="block text-xs text-[#736A5B] mb-1">Making Type</label>
                           <select
                             value={row.makingMode}
                             onChange={(e) => updateRow(row.id, { makingMode: e.target.value as MakingMode })}
-                            className="w-full px-2 py-1.5 rounded-lg border border-[#DFD4B8] bg-white text-xs"
+                            className="w-full h-9 px-2 rounded-lg border border-[#DDD2B8] bg-white text-xs"
                           >
                             <option value="fixed">Fixed ₹</option>
                             <option value="per_gm">₹ / gm</option>
-                            <option value="percent">% of Metal</option>
+                            <option value="percent">%</option>
                           </select>
                         </div>
                         <div>
-                          <label className="block text-[10.5px] text-neutral-500 mb-0.5">
+                          <label className="block text-xs text-[#736A5B] mb-1">
                             Making ({row.makingMode === 'percent' ? '%' : '₹'})
                           </label>
                           <input
@@ -775,16 +749,16 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
                             value={row.makingInput}
                             onChange={(e) => updateRow(row.id, { makingInput: e.target.value })}
                             placeholder="0"
-                            className="w-full px-2 py-1.5 rounded-lg border border-[#DFD4B8] bg-white text-xs tabular-nums"
+                            className="w-full h-9 px-2 rounded-lg border border-[#DDD2B8] bg-white text-xs tabular-nums"
                           />
                         </div>
                       </div>
                     )}
 
                     <div className="flex items-center justify-between pt-1 text-xs">
-                      <span className="text-neutral-500">
-                        Line Amount:{' '}
-                        <strong className="text-sm text-[#1E1B18] tabular-nums">
+                      <span className="text-[#5C5446]">
+                        Amount:{' '}
+                        <strong className="text-sm text-[#1A1714] tabular-nums">
                           {formatRupees(computed?.lineTotalPaise || 0)}
                         </strong>
                       </span>
@@ -792,10 +766,10 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
                         <button
                           type="button"
                           onClick={() => setRows((prev) => prev.filter((x) => x.id !== row.id))}
-                          className="text-red-600 hover:text-red-700 font-medium flex items-center gap-1"
+                          className="text-[#B91C1C] hover:underline font-medium flex items-center gap-1"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
-                          Remove
+                          {t.common.delete}
                         </button>
                       )}
                     </div>
@@ -814,41 +788,38 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
               <button
                 type="button"
                 onClick={() => setRows((prev) => [...prev, makeDraftRow(dailyRates.gold24kPaise)])}
-                className="px-3.5 py-2 rounded-xl border border-dashed border-[#C7AC6E] hover:bg-[#FBF5E6] text-[#6E4F12] text-xs font-semibold flex items-center gap-1.5"
+                className="h-9 px-3.5 rounded-lg border border-dashed border-[#C7AC6E] hover:bg-[#FAF4E4] text-[#6B4E12] text-xs font-medium flex items-center gap-1.5"
               >
                 <Plus className="w-4 h-4" />
-                Aur Item Jodein
+                {t.newBill.addItem}
               </button>
 
               <button
                 type="button"
                 onClick={() => (showOldGold ? setShowOldGold(false) : addOldGoldRow())}
-                className={`px-3.5 py-2 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition ${
+                className={`h-9 px-3.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 transition ${
                   showOldGold
-                    ? 'border-amber-400 bg-amber-50 text-amber-900'
-                    : 'border-[#E7DEC8] hover:bg-[#FAF8F4] text-neutral-700'
+                    ? 'border-[#C7AC6E] bg-[#FAF4E4] text-[#5C410D]'
+                    : 'border-[#DDD2B8] hover:bg-[#F8F5EE] text-[#4B4338]'
                 }`}
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                {showOldGold ? 'Old Gold Band Karein' : '+ Purana Sona / Chandi Ghataye'}
+                {showOldGold ? t.newBill.oldGoldClose : t.newBill.oldGoldToggle}
               </button>
             </div>
           </div>
 
-          {/* Optional Old Gold / Silver Exchange Card */}
+          {/* Old Gold Exchange */}
           {showOldGold && (
-            <div className="bg-amber-50/60 border border-amber-200 rounded-2xl p-4 space-y-3">
+            <div className="bg-[#FAF4E4]/70 border border-[#E2CFA0] rounded-xl p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-amber-950">
-                  Purana Sona / Chandi Exchange (Deduction)
-                </h3>
+                <h3 className="text-sm font-semibold text-[#4B370D]">{t.newBill.oldGoldTitle}</h3>
                 <button
                   type="button"
                   onClick={addOldGoldRow}
-                  className="text-xs font-semibold text-amber-800 hover:underline flex items-center gap-1"
+                  className="text-xs font-medium text-[#7A5712] hover:underline flex items-center gap-1"
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  Add Row
+                  <Plus className="w-3.5 h-3.5" /> Add
                 </button>
               </div>
 
@@ -856,10 +827,10 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
                 const fine = (gramsToMg(o.grossGm) * Math.round((parseFloat(o.touchPct || '0') || 0) * 100)) / 10_000;
                 const matched = calc.oldItems.find((x) => x.id === o.id);
                 return (
-                  <div key={o.id} className="bg-white border border-amber-200 rounded-xl p-3 space-y-2">
+                  <div key={o.id} className="bg-white border border-[#E5DCC5] rounded-lg p-3 space-y-2.5">
                     <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
                       <div>
-                        <label className="block text-[10.5px] text-neutral-500 mb-0.5">Metal</label>
+                        <label className="block text-xs text-[#5C5446] mb-1">Metal</label>
                         <select
                           value={o.metal}
                           onChange={(e) => {
@@ -878,25 +849,25 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
                               )
                             );
                           }}
-                          className="w-full px-2 py-1.5 rounded-lg border border-amber-200 text-xs font-semibold"
+                          className="w-full h-9 px-2 rounded-lg border border-[#DDD2B8] bg-white text-xs font-medium"
                         >
                           <option value="gold">Gold</option>
                           <option value="silver">Silver</option>
                         </select>
                       </div>
-                      <div className="col-span-2 sm:col-span-2">
-                        <label className="block text-[10.5px] text-neutral-500 mb-0.5">Description</label>
+                      <div className="col-span-2">
+                        <label className="block text-xs text-[#5C5446] mb-1">Description</label>
                         <input
                           type="text"
                           value={o.description}
                           onChange={(e) =>
                             setOldRows((prev) => prev.map((x) => (x.id === o.id ? { ...x, description: e.target.value } : x)))
                           }
-                          className="w-full px-2 py-1.5 rounded-lg border border-amber-200 text-xs"
+                          className="w-full h-9 px-2.5 rounded-lg border border-[#DDD2B8] text-xs"
                         />
                       </div>
                       <div>
-                        <label className="block text-[10.5px] text-neutral-500 mb-0.5">Gross Wt (gm)</label>
+                        <label className="block text-xs text-[#5C5446] mb-1">Gross (gm)</label>
                         <input
                           type="number"
                           step="0.001"
@@ -905,11 +876,11 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
                             setOldRows((prev) => prev.map((x) => (x.id === o.id ? { ...x, grossGm: e.target.value } : x)))
                           }
                           placeholder="2.000"
-                          className="w-full px-2 py-1.5 rounded-lg border border-amber-200 text-xs font-bold tabular-nums"
+                          className="w-full h-9 px-2 rounded-lg border border-[#DDD2B8] text-xs font-semibold tabular-nums"
                         />
                       </div>
                       <div>
-                        <label className="block text-[10.5px] text-neutral-500 mb-0.5">Touch / Melting %</label>
+                        <label className="block text-xs text-[#5C5446] mb-1">Touch %</label>
                         <input
                           type="number"
                           step="0.1"
@@ -917,24 +888,23 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
                           onChange={(e) =>
                             setOldRows((prev) => prev.map((x) => (x.id === o.id ? { ...x, touchPct: e.target.value } : x)))
                           }
-                          className="w-full px-2 py-1.5 rounded-lg border border-amber-200 text-xs font-bold tabular-nums"
+                          className="w-full h-9 px-2 rounded-lg border border-[#DDD2B8] text-xs font-semibold tabular-nums"
                         />
                       </div>
                       <div>
-                        <label className="block text-[10.5px] text-neutral-500 mb-0.5">Rate (₹/{o.rateUnit})</label>
+                        <label className="block text-xs text-[#5C5446] mb-1">Rate (/{o.rateUnit})</label>
                         <input
                           type="number"
                           value={o.rateRs}
                           onChange={(e) =>
                             setOldRows((prev) => prev.map((x) => (x.id === o.id ? { ...x, rateRs: e.target.value } : x)))
                           }
-                          className="w-full px-2 py-1.5 rounded-lg border border-amber-200 text-xs tabular-nums"
+                          className="w-full h-9 px-2 rounded-lg border border-[#DDD2B8] text-xs tabular-nums"
                         />
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-neutral-500">Quick Touch:</span>
                         {['91.6', '85', '80', '75', '70'].map((pct) => (
                           <button
                             key={pct}
@@ -942,30 +912,28 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
                             onClick={() =>
                               setOldRows((prev) => prev.map((x) => (x.id === o.id ? { ...x, touchPct: pct } : x)))
                             }
-                            className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-medium"
+                            className="px-2 py-0.5 rounded bg-[#FAF4E4] hover:bg-[#F0E2BE] text-[#5C410D] text-xs font-medium"
                           >
                             {pct}%
                           </button>
                         ))}
                       </div>
                       <div className="flex items-center gap-3">
-                        <span className="text-neutral-600">
-                          Fine: <strong>{formatMg(Math.round(fine))} gm</strong> → Value:{' '}
-                          <strong className="text-amber-900">−{formatRupees(matched?.valuePaise || 0)}</strong>
+                        <span className="text-[#5C5446]">
+                          Fine: <strong>{formatMg(Math.round(fine))}g</strong> •{' '}
+                          <strong className="text-[#4B370D]">−{formatRupees(matched?.valuePaise || 0)}</strong>
                         </span>
-                        {oldRows.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const next = oldRows.filter((_, i) => i !== idx);
-                              setOldRows(next);
-                              if (next.length === 0) setShowOldGold(false);
-                            }}
-                            className="text-red-600 text-xs"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = oldRows.filter((_, i) => i !== idx);
+                            setOldRows(next);
+                            if (next.length === 0) setShowOldGold(false);
+                          }}
+                          className="text-[#B91C1C]"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -975,136 +943,128 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
           )}
         </div>
 
-        {/* RIGHT COLUMN (Sticky Totals, Reverse Calc, GST & Payment) */}
-        <div className="xl:col-span-4 space-y-4 xl:sticky xl:top-4">
-          <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4 space-y-3.5 shadow-sm">
+        {/* Right: Sticky Summary & Payment */}
+        <div className="xl:col-span-4 xl:sticky xl:top-4">
+          <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 shadow-[0_1px_2px_rgba(26,23,20,0.04)] space-y-3.5">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-[#1E1B18]">Bill Hisab (Summary)</h3>
+              <h2 className="text-sm font-semibold text-[#1A1714]">{t.newBill.summaryTitle}</h2>
               <button
                 type="button"
                 onClick={() => setShowReverseBox((v) => !v)}
-                className="px-2.5 py-1 rounded-lg bg-[#FBF5E6] hover:bg-[#F3E5C2] text-[#7A5714] text-xs font-semibold flex items-center gap-1"
-                title="Final ₹5,000 ya koi bhi round amount dalkar making + GST apne aap set karein"
+                className="h-8 px-2.5 rounded-lg bg-[#FAF4E4] hover:bg-[#F3E5C2] text-[#6B4E12] text-xs font-medium flex items-center gap-1"
               >
                 <Calculator className="w-3.5 h-3.5" />
-                Target ₹ (Ulta Hisab)
+                {t.newBill.targetTotalBtn}
               </button>
             </div>
 
-            {/* Reverse Calculator Helper */}
             {showReverseBox && (
-              <div className="p-3 rounded-xl bg-[#FBF5E6] border border-[#E4CFA0] space-y-2">
-                <p className="text-[11px] text-[#6E4F12] font-medium">
-                  Customer ka final round amount dalein (jaise <strong>5000</strong>) — Making + GST apne aap adjust ho jayega:
-                </p>
+              <div className="p-3 rounded-lg bg-[#FAF4E4] border border-[#E2CFA0] space-y-2">
+                <p className="text-xs text-[#5C410D]">{t.newBill.targetTotalHint}</p>
                 <div className="flex gap-2">
                   <input
                     type="number"
                     value={targetTotalRs}
                     onChange={(e) => setTargetTotalRs(e.target.value)}
                     placeholder="e.g. 5000"
-                    className="flex-1 px-3 py-1.5 rounded-lg border border-[#D4BC82] bg-white text-sm font-bold tabular-nums"
+                    className="flex-1 h-9 px-3 rounded-lg border border-[#D4BC82] bg-white text-sm font-semibold tabular-nums"
                   />
                   <button
                     type="button"
                     onClick={handleReverseApply}
-                    className="px-3.5 py-1.5 rounded-lg bg-[#9E7320] hover:bg-[#825D15] text-white text-xs font-semibold"
+                    className="h-9 px-3.5 rounded-lg bg-[#946B1B] hover:bg-[#7A5712] text-white text-xs font-medium"
                   >
-                    Apply
+                    {t.newBill.apply}
                   </button>
                 </div>
               </div>
             )}
 
-            {/* Bill-level Making/Other + Discount + GST */}
             <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] font-medium text-neutral-500 mb-1">
-                  Add: Other / Making (₹)
-                </label>
+                <label className="block text-xs font-medium text-[#5C5446] mb-1">{t.newBill.makingOther}</label>
                 <input
                   type="number"
                   step="0.01"
                   value={billOtherChargeRs}
                   onChange={(e) => setBillOtherChargeRs(e.target.value)}
                   placeholder="0"
-                  className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm font-semibold tabular-nums focus:border-[#9E7320] focus:outline-none"
+                  className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm font-medium tabular-nums focus:border-[#946B1B] focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-medium text-neutral-500 mb-1">Less: Discount (₹)</label>
+                <label className="block text-xs font-medium text-[#5C5446] mb-1">{t.newBill.discount}</label>
                 <input
                   type="number"
                   step="0.01"
                   value={discountRs}
                   onChange={(e) => setDiscountRs(e.target.value)}
                   placeholder="0"
-                  className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm font-semibold tabular-nums focus:border-[#9E7320] focus:outline-none"
+                  className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm font-medium tabular-nums focus:border-[#946B1B] focus:outline-none"
                 />
               </div>
             </div>
 
             {billType !== 'estimate' && (
               <div>
-                <label className="block text-[11px] font-medium text-neutral-500 mb-1">GST Mode</label>
+                <label className="block text-xs font-medium text-[#5C5446] mb-1">{t.newBill.gstMode}</label>
                 <select
                   value={gstMode}
                   onChange={(e) => setGstMode(e.target.value as GstMode)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] bg-white text-xs font-semibold"
+                  className="w-full h-10 px-2.5 rounded-lg border border-[#DDD2B8] bg-white text-xs font-medium"
                 >
-                  <option value="cgst_sgst_3">UP Intra-State: CGST 1.5% + SGST 1.5% (3%)</option>
-                  <option value="igst_3">Outside UP: IGST 3%</option>
-                  <option value="jobwork_5">Job Work / Repair: CGST 2.5% + SGST 2.5% (5%)</option>
+                  <option value="cgst_sgst_3">CGST 1.5% + SGST 1.5% (3%)</option>
+                  <option value="igst_3">IGST 3% (Inter-State)</option>
+                  <option value="jobwork_5">Job Work: CGST 2.5% + SGST 2.5% (5%)</option>
                   <option value="none">No GST (0%)</option>
                 </select>
               </div>
             )}
 
-            {/* Live Math Breakdown */}
-            <div className="rounded-xl border border-[#EFE6D2] bg-[#FAF8F4] p-3 space-y-1.5 text-xs">
+            <div className="rounded-lg border border-[#EFE6D2] bg-[#F8F5EE] p-3 space-y-1.5 text-xs">
               <div className="flex justify-between">
-                <span className="text-neutral-600">Items Subtotal</span>
-                <span className="font-semibold tabular-nums">{formatRupees(calc.itemsSubtotalPaise)}</span>
+                <span className="text-[#5C5446]">{t.newBill.itemsSubtotal}</span>
+                <span className="font-medium tabular-nums">{formatRupees(calc.itemsSubtotalPaise)}</span>
               </div>
               {calc.billOtherChargePaise > 0 && (
                 <div className="flex justify-between">
-                  <span className="text-neutral-600">Add: Other / Making</span>
+                  <span className="text-[#5C5446]">Making / Other</span>
                   <span className="tabular-nums">+ {formatRupees(calc.billOtherChargePaise)}</span>
                 </div>
               )}
               {calc.discountPaise > 0 && (
-                <div className="flex justify-between text-emerald-700">
-                  <span>Less: Discount</span>
+                <div className="flex justify-between text-[#15803D]">
+                  <span>Discount</span>
                   <span className="tabular-nums">− {formatRupees(calc.discountPaise)}</span>
                 </div>
               )}
               {billType !== 'estimate' && (
                 <>
-                  <div className="flex justify-between pt-1 border-t border-[#E6DAC0] font-semibold">
-                    <span>Taxable Value</span>
+                  <div className="flex justify-between pt-1.5 border-t border-[#E5DCC5] font-medium">
+                    <span>{t.newBill.taxableValue}</span>
                     <span className="tabular-nums">{formatRupees(calc.taxablePaise)}</span>
                   </div>
                   {calc.cgstPaise > 0 && (
-                    <div className="flex justify-between text-neutral-600">
+                    <div className="flex justify-between text-[#5C5446]">
                       <span>CGST @ {(calc.cgstBp / 100).toFixed(1)}%</span>
                       <span className="tabular-nums">{formatRupees(calc.cgstPaise)}</span>
                     </div>
                   )}
                   {calc.sgstPaise > 0 && (
-                    <div className="flex justify-between text-neutral-600">
+                    <div className="flex justify-between text-[#5C5446]">
                       <span>SGST @ {(calc.sgstBp / 100).toFixed(1)}%</span>
                       <span className="tabular-nums">{formatRupees(calc.sgstPaise)}</span>
                     </div>
                   )}
                   {calc.igstPaise > 0 && (
-                    <div className="flex justify-between text-neutral-600">
+                    <div className="flex justify-between text-[#5C5446]">
                       <span>IGST @ {(calc.igstBp / 100).toFixed(1)}%</span>
                       <span className="tabular-nums">{formatRupees(calc.igstPaise)}</span>
                     </div>
                   )}
                   {calc.roundOffPaise !== 0 && (
-                    <div className="flex justify-between text-neutral-500">
-                      <span>Round Off</span>
+                    <div className="flex justify-between text-[#736A5B]">
+                      <span>{t.newBill.roundOff}</span>
                       <span className="tabular-nums">
                         {calc.roundOffPaise > 0 ? '+' : ''}
                         {formatPaise(calc.roundOffPaise)}
@@ -1114,39 +1074,35 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
                 </>
               )}
               {calc.oldGoldTotalPaise > 0 && (
-                <div className="flex justify-between text-amber-800 font-medium pt-1 border-t border-[#E6DAC0]">
-                  <span>Less: Old Gold Exchange</span>
+                <div className="flex justify-between text-[#6B4E12] font-medium pt-1 border-t border-[#E5DCC5]">
+                  <span>{t.newBill.oldGoldLess}</span>
                   <span className="tabular-nums">− {formatRupees(calc.oldGoldTotalPaise)}</span>
                 </div>
               )}
 
-              <div className="flex justify-between items-center pt-2 border-t-2 border-[#D4BC82] text-[#5E410B]">
-                <span className="font-bold text-sm">
-                  {calc.oldGoldTotalPaise > 0 ? 'Net Payable' : 'Final Total'}
+              <div className="flex justify-between items-center pt-2 border-t border-[#D4BC82] text-[#1A1714]">
+                <span className="font-semibold text-sm">
+                  {calc.oldGoldTotalPaise > 0 ? t.newBill.netPayable : t.newBill.finalTotal}
                 </span>
-                <span className="font-extrabold text-xl tabular-nums">
+                <span className="font-bold text-lg tabular-nums text-[#6B4E12]">
                   {formatRupees(calc.netPayablePaise, false)}
                 </span>
               </div>
-              <div className="text-[10.5px] text-neutral-600 pt-0.5 leading-snug">
-                {paiseToWordsEn(calc.netPayablePaise)}
-                <br />
-                <span className="text-neutral-500">{paiseToWordsHi(calc.netPayablePaise)}</span>
+              <div className="text-xs text-[#736A5B] leading-snug">
+                {uiLang === 'hi' ? paiseToWordsHi(calc.netPayablePaise) : paiseToWordsEn(calc.netPayablePaise)}
               </div>
             </div>
 
-            {/* PAN KYC Warning for >= ₹2 Lakh Cash */}
             {needsPanWarning && (
-              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs flex items-start gap-2">
+              <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <span>₹2 Lakh ya usse upar cash bill par customer ka <strong>PAN No.</strong> likhna zaroori hota hai.</span>
+                <span>{t.newBill.panWarning}</span>
               </div>
             )}
 
-            {/* Payment Mode Pills (Not needed for Estimate) */}
             {billType !== 'estimate' && (
-              <div className="space-y-2.5 pt-1">
-                <label className="block text-[11px] font-semibold text-neutral-600">Payment Mode</label>
+              <div className="space-y-2.5">
+                <label className="block text-xs font-medium text-[#5C5446]">{t.newBill.paymentMode}</label>
                 <div className="grid grid-cols-5 gap-1">
                   {(
                     [
@@ -1164,10 +1120,10 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
                         setPaymentMode(pm.id);
                         setCustomPaidRs('');
                       }}
-                      className={`py-1.5 rounded-lg text-xs font-semibold border transition ${
+                      className={`h-8 rounded-lg text-xs font-medium border transition ${
                         paymentMode === pm.id
-                          ? 'bg-[#9E7320] border-[#9E7320] text-white'
-                          : 'bg-white border-[#DFD4B8] text-neutral-700 hover:bg-[#FAF8F4]'
+                          ? 'bg-[#946B1B] border-[#946B1B] text-white'
+                          : 'bg-white border-[#DDD2B8] text-[#5C5446] hover:bg-[#FAF4E4]'
                       }`}
                     >
                       {pm.label}
@@ -1178,23 +1134,23 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
                 {paymentMode === 'split' && (
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-[10.5px] text-neutral-500 mb-0.5">Cash Paid (₹)</label>
+                      <label className="block text-xs text-[#736A5B] mb-1">Cash (₹)</label>
                       <input
                         type="number"
                         value={splitCashRs}
                         onChange={(e) => setSplitCashRs(e.target.value)}
                         placeholder="0"
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DFD4B8] text-xs font-semibold tabular-nums"
+                        className="w-full h-9 px-2.5 rounded-lg border border-[#DDD2B8] text-xs font-medium tabular-nums"
                       />
                     </div>
                     <div>
-                      <label className="block text-[10.5px] text-neutral-500 mb-0.5">UPI / Bank Paid (₹)</label>
+                      <label className="block text-xs text-[#736A5B] mb-1">UPI / Bank (₹)</label>
                       <input
                         type="number"
                         value={splitUpiRs}
                         onChange={(e) => setSplitUpiRs(e.target.value)}
                         placeholder="0"
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-[#DFD4B8] text-xs font-semibold tabular-nums"
+                        className="w-full h-9 px-2.5 rounded-lg border border-[#DDD2B8] text-xs font-medium tabular-nums"
                       />
                     </div>
                   </div>
@@ -1202,35 +1158,34 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
 
                 {paymentMode !== 'udhaar' && paymentMode !== 'split' && (
                   <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="text-neutral-600">Received Now (₹):</span>
+                    <span className="text-[#5C5446] font-medium">{t.newBill.receivedNow}</span>
                     <input
                       type="number"
                       value={customPaidRs}
                       onChange={(e) => setCustomPaidRs(e.target.value)}
-                      placeholder={`${Math.round(Math.max(0, calc.netPayablePaise) / 100)} (Full)`}
-                      className="w-36 px-2.5 py-1.5 rounded-lg border border-[#DFD4B8] text-right font-bold tabular-nums"
+                      placeholder={`${Math.round(Math.max(0, calc.netPayablePaise) / 100)}`}
+                      className="w-32 h-9 px-2.5 rounded-lg border border-[#DDD2B8] text-right font-semibold tabular-nums"
                     />
                   </div>
                 )}
 
                 {balancePreviewPaise > 0 && (
-                  <div className="text-xs font-semibold text-red-600 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5 flex justify-between">
-                    <span>Balance Udhaar Khata me jayega:</span>
+                  <div className="text-xs font-medium text-[#B91C1C] bg-red-50 border border-red-200 rounded-lg px-3 py-2 flex justify-between">
+                    <span>{t.newBill.balanceToUdhaar}</span>
                     <span className="tabular-nums">{formatRupees(balancePreviewPaise, false)}</span>
                   </div>
                 )}
               </div>
             )}
 
-            {/* Save & Print CTA */}
             <button
               type="button"
               disabled={saving}
               onClick={handleSaveBill}
-              className="w-full py-3.5 rounded-xl bg-[#9E7320] hover:bg-[#825D15] disabled:opacity-50 text-white font-bold text-sm shadow-lg shadow-[#9E7320]/25 flex items-center justify-center gap-2 transition active:scale-[0.99]"
+              className="w-full h-11 rounded-lg bg-[#946B1B] hover:bg-[#7A5712] disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2 transition"
             >
               <Printer className="w-4 h-4" />
-              {saving ? 'Saving...' : 'Save & Print PDF (F9)'}
+              {saving ? 'Saving...' : t.newBill.saveAndPreview}
             </button>
           </div>
         </div>

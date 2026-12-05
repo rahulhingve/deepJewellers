@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import type {
-  AppLang,
   BackupRecord,
   BillItemInput,
   BillRecord,
@@ -22,7 +21,8 @@ import { computeBillHash } from '@/lib/crypto';
 import { createEmptyDatabase, loadDatabase, persistDatabase, type PersistedDatabase } from '@/lib/db/storage';
 import { fetchLiveIndianMetalRates } from '@/lib/liveRates';
 import { getDevicePlatform } from '@/lib/platform';
-import { runTwoWaySync } from '@/lib/sync/supabaseSync';
+import { mergeDatabasesConflictFree, runTwoWaySync } from '@/lib/sync/supabaseSync';
+import { UI_COPY, type UiLanguage } from '@/lib/i18n';
 import { uuidv7 } from '@/lib/uuid';
 
 export type NavTab = 'home' | 'new-bill' | 'bills' | 'customers' | 'reports';
@@ -57,7 +57,7 @@ export interface CreateBillPayload {
 interface AppState {
   ready: boolean;
   activeTab: NavTab;
-  uiLang: AppLang;
+  uiLang: UiLanguage;
   shopProfile: ShopProfile;
   dailyRates: DailyRates;
   presets: ItemPreset[];
@@ -77,7 +77,7 @@ interface AppState {
 
   init: () => Promise<void>;
   setActiveTab: (tab: NavTab) => void;
-  setUiLang: (lang: AppLang) => void;
+  setUiLang: (lang: UiLanguage) => void;
   setPreviewBillId: (billId: string | null) => void;
   unlockSettings: () => void;
   lockSettings: () => void;
@@ -104,11 +104,11 @@ interface AppState {
   }) => Promise<void>;
   verifyBillHashChain: () => Promise<{ valid: boolean; checked: number; brokenBillNos: string[] }>;
 
-  syncNow: (silent?: boolean) => Promise<void>;
+  syncNow: (options?: { silent?: boolean; fullPush?: boolean; fullPull?: boolean }) => Promise<void>;
   setCloudAccount: (email: string | null, userId: string | null) => Promise<void>;
   recordBackupLog: (entry: Omit<BackupRecord, 'id' | 'createdAt'>) => Promise<void>;
   getExportDatabase: () => PersistedDatabase;
-  restoreFullDatabase: (db: PersistedDatabase) => Promise<void>;
+  restoreMergeDatabase: (incoming: Partial<PersistedDatabase>) => Promise<{ addedBills: number; addedCustomers: number }>;
 }
 
 function snapshotStateToDb(s: AppState): PersistedDatabase {
@@ -207,9 +207,11 @@ export const useAppStore = create<AppState>((set, get) => ({
       outbox: db.outbox,
       backupLogs: db.backupLogs,
       syncMeta: db.syncMeta,
-      uiLang: db.shopProfile.defaultInvoiceLang || 'en',
+      uiLang: db.shopProfile.defaultInvoiceLang === 'hi' ? 'hi' : 'en',
       syncStatus: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'idle',
     });
+    // Ensure i18n dictionary is referenced cleanly
+    void UI_COPY;
   },
 
   setActiveTab: (tab) => set({ activeTab: tab }),
@@ -237,6 +239,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     const nextOutbox = enqueue(get().outbox, 'shop_profile', updated.id, updated);
     set({ shopProfile: updated, outbox: nextOutbox });
     await persistDatabase(snapshotStateToDb(get()));
+    if (get().syncMeta.cloudEmail && navigator.onLine) {
+      void get().syncNow({ silent: true });
+    }
   },
 
   updateDailyRates: async (patch) => {
@@ -249,6 +254,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     const nextOutbox = enqueue(get().outbox, 'daily_rates', updated.id, updated);
     set({ dailyRates: updated, outbox: nextOutbox });
     await persistDatabase(snapshotStateToDb(get()));
+    if (get().syncMeta.cloudEmail && navigator.onLine) {
+      void get().syncNow({ silent: true });
+    }
   },
 
   fetchLiveRatesNow: async (silent = false, overrideDutyPct) => {
@@ -555,9 +563,9 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
     await persistDatabase(snapshotStateToDb(get()));
 
-    // Trigger quiet background cloud sync if logged in & online
+    // Trigger immediate live cloud sync if connected & online
     if (get().syncMeta.cloudEmail && navigator.onLine) {
-      void get().syncNow(true);
+      void get().syncNow({ silent: true });
     }
     return bill;
   },
@@ -608,7 +616,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
     await persistDatabase(snapshotStateToDb(get()));
     if (get().syncMeta.cloudEmail && navigator.onLine) {
-      void get().syncNow(true);
+      void get().syncNow({ silent: true });
     }
   },
 
@@ -668,7 +676,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
     await persistDatabase(snapshotStateToDb(get()));
     if (get().syncMeta.cloudEmail && navigator.onLine) {
-      void get().syncNow(true);
+      void get().syncNow({ silent: true });
     }
   },
 
@@ -697,15 +705,16 @@ export const useAppStore = create<AppState>((set, get) => ({
     return { valid: brokenBillNos.length === 0, checked: ordered.length, brokenBillNos };
   },
 
-  syncNow: async (silent = false) => {
+  syncNow: async (options = {}) => {
+    const { silent = false, fullPush = false, fullPull = false } = options;
     if (get().syncStatus === 'syncing') return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      set({ syncStatus: 'offline', syncMessage: 'Offline — local DB safe' });
+      set({ syncStatus: 'offline', syncMessage: 'Offline — queued for auto-sync' });
       return;
     }
-    set({ syncStatus: 'syncing', syncMessage: 'Syncing with Supabase...' });
+    set({ syncStatus: 'syncing', syncMessage: 'Syncing...' });
     try {
-      const result = await runTwoWaySync(snapshotStateToDb(get()));
+      const result = await runTwoWaySync(snapshotStateToDb(get()), { fullPush, fullPull });
       const cur = get();
       set({
         shopProfile: result.merged.shopProfile || cur.shopProfile,
@@ -721,13 +730,19 @@ export const useAppStore = create<AppState>((set, get) => ({
           lastPulledAt: result.syncedAt,
         },
         syncStatus: result.remainingOutbox.length ? 'error' : 'synced',
-        syncMessage: result.remainingOutbox.length
-          ? `${result.remainingOutbox.length} pending`
-          : `Synced (${result.pushedCount}↑ ${result.pulledCount}↓)`,
+        syncMessage: result.lastError
+          ? result.lastError
+          : result.remainingOutbox.length
+            ? `${result.remainingOutbox.length} pending`
+            : `Synced (${result.pushedCount}↑ ${result.pulledCount}↓)`,
       });
       await persistDatabase(snapshotStateToDb(get()));
       if (!silent) {
-        get().notify(`Cloud sync complete (${result.pushedCount} sent, ${result.pulledCount} received)`, 'success');
+        if (result.lastError) {
+          get().notify(result.lastError, 'error');
+        } else {
+          get().notify(`Synced (${result.pushedCount} uploaded, ${result.pulledCount} received)`, 'success');
+        }
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Sync failed';
@@ -757,16 +772,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   getExportDatabase: () => snapshotStateToDb(get()),
 
-  restoreFullDatabase: async (db) => {
-    const defaults = createEmptyDatabase();
-    const merged: PersistedDatabase = {
-      ...defaults,
-      ...db,
-      shopProfile: { ...defaults.shopProfile, ...db.shopProfile },
-      dailyRates: { ...defaults.dailyRates, ...db.dailyRates },
-      presets: db.presets?.length ? db.presets : defaults.presets,
-      syncMeta: { ...defaults.syncMeta, ...db.syncMeta },
-    };
+  restoreMergeDatabase: async (incoming) => {
+    const current = snapshotStateToDb(get());
+    const { merged, addedBills, addedCustomers } = mergeDatabasesConflictFree(current, incoming);
     set({
       shopProfile: merged.shopProfile,
       dailyRates: merged.dailyRates,
@@ -779,5 +787,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       syncMeta: merged.syncMeta,
     });
     await persistDatabase(merged);
+    if (get().syncMeta.cloudEmail && navigator.onLine) {
+      void get().syncNow({ silent: true, fullPush: true });
+    }
+    return { addedBills, addedCustomers };
   },
 }));

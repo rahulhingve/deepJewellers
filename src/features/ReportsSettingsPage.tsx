@@ -1,9 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Check,
   Cloud,
-  CloudDownload,
-  CloudUpload,
   Download,
   FileSpreadsheet,
   HardDriveDownload,
@@ -12,7 +11,6 @@ import {
   LogOut,
   Plus,
   RefreshCw,
-  Shield,
   Sparkles,
   Trash2,
   Unlock,
@@ -20,27 +18,24 @@ import {
 } from 'lucide-react';
 import type { AppLang, ItemPreset, MetalType, PaperSize, PrintTheme, RateUnit } from '@/types/models';
 import { formatRupees } from '@/lib/calc';
-import { decryptBackupPayload, encryptBackupPayload, hashOwnerPin } from '@/lib/crypto';
+import { hashOwnerPin } from '@/lib/crypto';
 import { buildGstBillsCsv, buildHsnSummaryCsv } from '@/lib/csvExport';
 import { HSN_OPTIONS, INDIAN_STATES } from '@/lib/defaults';
 import { validateGstin, validateIfsc } from '@/lib/gstin';
+import { UI_COPY } from '@/lib/i18n';
 import {
   APP_VERSION,
   checkForUpdates,
   installDesktopUpdate,
   openExternalLink,
-  saveTextFile,
+  saveTextToDownloads,
   type UpdateCheckResult,
 } from '@/lib/platform';
 import {
   getActiveCloudUser,
   isCloudConfigured,
-  listCloudBackups,
-  restoreFromCloudBackup,
   signInCloud,
   signOutCloud,
-  signUpCloud,
-  uploadEncryptedCloudBackup,
 } from '@/lib/sync/supabaseSync';
 import type { PersistedDatabase } from '@/lib/db/storage';
 import { uuidv7 } from '@/lib/uuid';
@@ -50,7 +45,14 @@ import { useAppStore } from '@/store/useAppStore';
 
 type SubTab = 'reports' | 'settings' | 'cloud';
 
+function formatBackupTimestamp(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}`;
+}
+
 export const ReportsSettingsPage: React.FC = () => {
+  const uiLang = useAppStore((s) => s.uiLang);
   const shopProfile = useAppStore((s) => s.shopProfile);
   const bills = useAppStore((s) => s.bills);
   const presets = useAppStore((s) => s.presets);
@@ -58,6 +60,7 @@ export const ReportsSettingsPage: React.FC = () => {
   const backupLogs = useAppStore((s) => s.backupLogs);
   const syncMeta = useAppStore((s) => s.syncMeta);
   const syncStatus = useAppStore((s) => s.syncStatus);
+  const syncMessage = useAppStore((s) => s.syncMessage);
   const settingsUnlockedUntil = useAppStore((s) => s.settingsUnlockedUntil);
 
   const updateShopProfile = useAppStore((s) => s.updateShopProfile);
@@ -68,8 +71,10 @@ export const ReportsSettingsPage: React.FC = () => {
   const setCloudAccount = useAppStore((s) => s.setCloudAccount);
   const recordBackupLog = useAppStore((s) => s.recordBackupLog);
   const getExportDatabase = useAppStore((s) => s.getExportDatabase);
-  const restoreFullDatabase = useAppStore((s) => s.restoreFullDatabase);
+  const restoreMergeDatabase = useAppStore((s) => s.restoreMergeDatabase);
   const notify = useAppStore((s) => s.notify);
+
+  const t = UI_COPY[uiLang];
 
   const [subTab, setSubTab] = useState<SubTab>('settings');
   const [pinModalOpen, setPinModalOpen] = useState(false);
@@ -77,34 +82,26 @@ export const ReportsSettingsPage: React.FC = () => {
   const hasPin = Boolean(shopProfile.ownerPinHash);
   const isUnlocked = !hasPin || Date.now() < settingsUnlockedUntil;
 
-  // Report date range (default: current month)
   const today = new Date().toISOString().slice(0, 10);
   const firstOfMonth = `${today.slice(0, 7)}-01`;
   const [fromDate, setFromDate] = useState(firstOfMonth);
   const [toDate, setToDate] = useState(today);
 
-  // Editable shop profile draft
   const [draft, setDraft] = useState(shopProfile);
   const [termsText, setTermsText] = useState(shopProfile.terms.join('\n'));
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
 
-  // New preset fields
   const [presetName, setPresetName] = useState('');
   const [presetHsn, setPresetHsn] = useState('7113');
   const [presetMetal, setPresetMetal] = useState<MetalType>('gold');
   const [presetUnit, setPresetUnit] = useState<RateUnit>('10gm');
 
-  // Cloud auth & backup state
   const [cloudEmail, setCloudEmail] = useState(syncMeta.cloudEmail || '');
   const [cloudPassword, setCloudPassword] = useState('');
   const [cloudBusy, setCloudBusy] = useState(false);
-  const [recoveryPassword, setRecoveryPassword] = useState('');
-  const [restorePassword, setRestorePassword] = useState('');
-  const [cloudSnapshots, setCloudSnapshots] = useState<{ name: string; updatedAt: string; size: number }[]>([]);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Auto-updater state
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateProgress, setUpdateProgress] = useState<number | null>(null);
@@ -119,13 +116,9 @@ export const ReportsSettingsPage: React.FC = () => {
       if (u && !syncMeta.cloudEmail) {
         void setCloudAccount(u.email, u.userId);
       }
-      if (u) {
-        listCloudBackups().then(setCloudSnapshots).catch(() => {});
-      }
     });
   }, [syncMeta.cloudEmail, setCloudAccount]);
 
-  // Filtered report bills
   const reportBills = useMemo(
     () => bills.filter((b) => b.billDate >= fromDate && b.billDate <= toDate),
     [bills, fromDate, toDate]
@@ -141,7 +134,6 @@ export const ReportsSettingsPage: React.FC = () => {
       igst: active.reduce((s, b) => s + b.igstPaise, 0),
       oldGold: active.reduce((s, b) => s + b.oldGoldTotalPaise, 0),
       netSales: active.reduce((s, b) => s + b.netPayablePaise, 0),
-      collected: active.reduce((s, b) => s + b.paidPaise, 0),
       udhaar: active.reduce((s, b) => s + b.balancePaise, 0),
     };
   }, [reportBills]);
@@ -152,11 +144,11 @@ export const ReportsSettingsPage: React.FC = () => {
   const handleSaveShopSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (draft.gstin.trim() && !gstinCheck.valid) {
-      notify(`GSTIN check: ${gstinCheck.message}`, 'error');
+      notify(gstinCheck.message, 'error');
       return;
     }
     if (draft.bankIfsc.trim() && !ifscCheck.valid) {
-      notify(`IFSC check: ${ifscCheck.message}`, 'error');
+      notify(ifscCheck.message, 'error');
       return;
     }
     const cleanTerms = termsText
@@ -170,24 +162,24 @@ export const ReportsSettingsPage: React.FC = () => {
       bankIfsc: ifscCheck.formatted,
       terms: cleanTerms.length ? cleanTerms : shopProfile.terms,
     });
-    notify('Shop Profile, Bank, GSTIN & Print Defaults save ho gaye ✓', 'success');
+    notify('Shop settings saved.', 'success');
   };
 
   const handleSetOwnerPin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (newPin.length < 4) {
-      notify('Owner PIN kam se kam 4 digits/characters ka rakhein.', 'error');
+      notify('PIN must be at least 4 characters.', 'error');
       return;
     }
     if (newPin !== confirmPin) {
-      notify('Dono PIN match nahi ho rahe!', 'error');
+      notify('PINs do not match.', 'error');
       return;
     }
     const { hash, salt } = await hashOwnerPin(newPin);
     await updateShopProfile({ ownerPinHash: hash, ownerPinSalt: salt });
     setNewPin('');
     setConfirmPin('');
-    notify('Owner PIN / Password set ho gaya ✓', 'success');
+    notify('Owner PIN updated.', 'success');
   };
 
   const handleAddPreset = async (e: React.FormEvent) => {
@@ -204,35 +196,25 @@ export const ReportsSettingsPage: React.FC = () => {
     };
     await savePreset(item);
     setPresetName('');
-    notify('Naya item preset add ho gaya!', 'success');
+    notify('Item preset added.', 'success');
   };
 
-  // Cloud handlers
-  const handleCloudSignIn = async (mode: 'signin' | 'signup') => {
+  // Connect Shop Cloud (1-time sign in -> immediate full push + full pull!)
+  const handleConnectCloud = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!cloudEmail.trim() || cloudPassword.length < 6) {
-      notify('Valid Email aur kam se kam 6-char Password dalein.', 'error');
+      notify('Enter valid shop email and password.', 'error');
       return;
     }
     setCloudBusy(true);
     try {
-      if (mode === 'signin') {
-        const u = await signInCloud(cloudEmail, cloudPassword);
-        await setCloudAccount(u.email, u.userId);
-        notify(`Cloud connected (${u.email})! Sync shuru ho raha hai...`, 'success');
-        await syncNow(true);
-        listCloudBackups().then(setCloudSnapshots).catch(() => {});
-      } else {
-        const res = await signUpCloud(cloudEmail, cloudPassword);
-        if (res.needsConfirm) {
-          notify('Account ban gaya! Email par confirmation link check karein, phir Sign In karein.', 'info');
-        } else {
-          await setCloudAccount(res.email, res.userId);
-          notify(`Cloud account ready (${res.email}) ✓`, 'success');
-        }
-      }
+      const u = await signInCloud(cloudEmail, cloudPassword);
+      await setCloudAccount(u.email, u.userId);
       setCloudPassword('');
+      // Immediately push ALL local records and pull ALL cloud records!
+      await syncNow({ silent: false, fullPush: true, fullPull: true });
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Auth failed', 'error');
+      notify(err instanceof Error ? err.message : 'Sign in failed', 'error');
     } finally {
       setCloudBusy(false);
     }
@@ -241,90 +223,55 @@ export const ReportsSettingsPage: React.FC = () => {
   const handleCloudSignOut = async () => {
     await signOutCloud();
     await setCloudAccount(null, null);
-    setCloudSnapshots([]);
-    notify('Cloud account signed out (local data safe hai).', 'info');
+    notify('Cloud sync disconnected. Local data remains safe.', 'info');
   };
 
-  const handleLocalEncryptedBackup = async () => {
-    if (recoveryPassword.length < 4) {
-      notify('Backup encrypt karne ke liye Recovery Password (min 4 chars) dalein.', 'error');
-      return;
-    }
+  // Simple 1-Click Timestamped Backup directly to Downloads/DeepJewellers
+  const handleDownloadBackup = async () => {
     try {
-      const dump = JSON.stringify(getExportDatabase());
-      const { envelopeText, checksum } = await encryptBackupPayload(dump, recoveryPassword);
-      const fileName = `Deep-Jewellers-Backup-${today}.djbackup`;
-      const saved = await saveTextFile(fileName, envelopeText, 'application/json');
-      if (saved) {
+      const dump = getExportDatabase();
+      const backupPayload = {
+        app: 'deep-jewellers',
+        version: APP_VERSION,
+        exportedAt: new Date().toISOString(),
+        data: dump,
+      };
+      const jsonText = JSON.stringify(backupPayload, null, 2);
+      const fileName = `Deep-Jewellers-Backup-${formatBackupTimestamp()}.json`;
+      const res = await saveTextToDownloads(fileName, jsonText, 'application/json;charset=utf-8', true);
+      if (res.saved) {
         await recordBackupLog({
           target: 'local',
           fileName,
-          sizeBytes: envelopeText.length,
-          checksum,
+          sizeBytes: jsonText.length,
+          checksum: '',
         });
-        notify(`Encrypted backup "${fileName}" save ho gaya! Pen drive me copy rakh sakte hain.`, 'success');
+        notify(`Backup saved: ${res.location}`, 'success');
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Backup failed', 'error');
+      notify(err instanceof Error ? err.message : 'Backup download failed', 'error');
     }
   };
 
-  const handleCloudEncryptedBackup = async () => {
-    if (recoveryPassword.length < 4) {
-      notify('Cloud backup ke liye Recovery Password (min 4 chars) dalein.', 'error');
-      return;
-    }
-    setCloudBusy(true);
-    try {
-      const info = await uploadEncryptedCloudBackup(getExportDatabase(), recoveryPassword);
-      await recordBackupLog({
-        target: 'cloud',
-        fileName: info.fileName,
-        sizeBytes: info.sizeBytes,
-        checksum: info.checksum,
-      });
-      listCloudBackups().then(setCloudSnapshots).catch(() => {});
-      notify(`Encrypted Cloud Snapshot "${info.fileName}" upload ho gaya ✓`, 'success');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Cloud backup failed', 'error');
-    } finally {
-      setCloudBusy(false);
-    }
-  };
-
-  const handleLocalFileRestore = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Simple 1-Click Conflict-Free Restore from Downloads Backup (.json)
+  const handleRestoreBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (restorePassword.length < 4) {
-      notify('Pehle Restore Recovery Password box me password dalein!', 'error');
-      return;
-    }
     try {
       const text = await file.text();
-      const plain = await decryptBackupPayload(text, restorePassword);
-      const parsed = JSON.parse(plain) as PersistedDatabase;
-      await restoreFullDatabase(parsed);
-      notify(`Backup restored ✓ (${parsed.bills?.length || 0} bills wapas aa gaye!)`, 'success');
+      const parsed = JSON.parse(text) as { app?: string; data?: Partial<PersistedDatabase> } & Partial<PersistedDatabase>;
+      const dbData: Partial<PersistedDatabase> = parsed.data ? parsed.data : parsed;
+      if (!dbData.bills && !dbData.customers && !dbData.shopProfile) {
+        throw new Error('Invalid Deep Jewellers backup file.');
+      }
+      const res = await restoreMergeDatabase(dbData);
+      notify(
+        `Restore complete — ${res.addedBills} bills & ${res.addedCustomers} customers merged safely.`,
+        'success'
+      );
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Restore failed', 'error');
-    }
-  };
-
-  const handleCloudRestore = async (fileName: string) => {
-    if (restorePassword.length < 4) {
-      notify('Restore karne ke liye upar Backup Recovery Password dalein!', 'error');
-      return;
-    }
-    setCloudBusy(true);
-    try {
-      const parsed = await restoreFromCloudBackup(fileName, restorePassword);
-      await restoreFullDatabase(parsed);
-      notify(`Cloud backup "${fileName}" restore ho gaya ✓ (${parsed.bills?.length || 0} bills)`, 'success');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Cloud restore failed', 'error');
-    } finally {
-      setCloudBusy(false);
     }
   };
 
@@ -334,10 +281,10 @@ export const ReportsSettingsPage: React.FC = () => {
       const res = await checkForUpdates();
       setUpdateInfo(res);
       if (!res.available) {
-        notify(`App up-to-date hai (v${res.currentVersion}) ✓`, 'success');
+        notify(`Up to date (v${res.currentVersion}).`, 'success');
       }
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Update check failed (check internet)', 'error');
+      notify(err instanceof Error ? err.message : 'Unable to check updates', 'error');
     } finally {
       setCheckingUpdate(false);
     }
@@ -351,7 +298,7 @@ export const ReportsSettingsPage: React.FC = () => {
         await installDesktopUpdate((pct) => setUpdateProgress(pct));
       } catch (err) {
         setUpdateProgress(null);
-        notify(err instanceof Error ? err.message : 'Auto-update failed', 'error');
+        notify(err instanceof Error ? err.message : 'Update failed', 'error');
       }
     } else if (updateInfo.downloadUrl) {
       await openExternalLink(updateInfo.downloadUrl);
@@ -360,22 +307,20 @@ export const ReportsSettingsPage: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Sub-Navigation Tabs */}
-      <div className="bg-white border border-[#E7DEC8] rounded-2xl p-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap gap-1.5">
+      {/* Sub-Navigation */}
+      <div className="bg-white border border-[#E5DCC5] rounded-xl p-2 shadow-[0_1px_2px_rgba(26,23,20,0.04)] flex flex-wrap items-center justify-between gap-2">
+        <div className="grid grid-cols-3 sm:flex gap-1 w-full sm:w-auto">
           {[
-            { id: 'reports' as SubTab, label: 'CA GST Reports & Export' },
-            { id: 'settings' as SubTab, label: 'Shop Settings, Bank & Signature' },
-            { id: 'cloud' as SubTab, label: 'Cloud Sync, Backup & Updates' },
+            { id: 'reports' as SubTab, label: t.reports.tabReports },
+            { id: 'settings' as SubTab, label: t.reports.tabSettings },
+            { id: 'cloud' as SubTab, label: t.reports.tabCloud },
           ].map((tab) => (
             <button
               key={tab.id}
               type="button"
               onClick={() => setSubTab(tab.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition ${
-                subTab === tab.id
-                  ? 'bg-[#9E7320] text-white shadow-sm'
-                  : 'text-neutral-600 hover:bg-[#FAF8F4]'
+              className={`h-9 px-3 rounded-lg text-xs font-medium transition truncate ${
+                subTab === tab.id ? 'bg-[#946B1B] text-white' : 'text-[#5C5446] hover:bg-[#FAF4E4]'
               }`}
             >
               {tab.label}
@@ -387,35 +332,35 @@ export const ReportsSettingsPage: React.FC = () => {
           <button
             type="button"
             onClick={lockSettings}
-            className="px-3 py-1.5 rounded-xl border border-[#DFD4B8] text-xs font-semibold text-neutral-700 hover:bg-[#FAF8F4] flex items-center gap-1.5"
+            className="h-8 px-3 rounded-lg border border-[#DDD2B8] text-xs font-medium text-[#5C5446] hover:bg-[#F8F5EE] flex items-center gap-1.5"
           >
-            <Lock className="w-3.5 h-3.5 text-[#9E7320]" />
-            Lock Settings
+            <Lock className="w-3.5 h-3.5 text-[#946B1B]" />
+            {t.reports.lockSettings}
           </button>
         )}
       </div>
 
-      {/* ================= TAB 1: REPORTS & CA EXPORT ================= */}
+      {/* ================= TAB 1: GST REPORTS ================= */}
       {subTab === 'reports' && (
         <div className="space-y-4">
-          <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4 flex flex-wrap items-end justify-between gap-3">
-            <div className="flex flex-wrap items-end gap-3">
+          <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 shadow-[0_1px_2px_rgba(26,23,20,0.04)] flex flex-wrap items-end justify-between gap-3">
+            <div className="grid grid-cols-2 sm:flex items-end gap-2.5 w-full sm:w-auto">
               <div>
-                <label className="block text-xs text-neutral-500 mb-1">From Date</label>
+                <label className="block text-xs font-medium text-[#5C5446] mb-1">{t.reports.fromDate}</label>
                 <input
                   type="date"
                   value={fromDate}
                   onChange={(e) => setFromDate(e.target.value)}
-                  className="px-3 py-1.5 rounded-xl border border-[#DFD4B8] text-sm"
+                  className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
                 />
               </div>
               <div>
-                <label className="block text-xs text-neutral-500 mb-1">To Date</label>
+                <label className="block text-xs font-medium text-[#5C5446] mb-1">{t.reports.toDate}</label>
                 <input
                   type="date"
                   value={toDate}
                   onChange={(e) => setToDate(e.target.value)}
-                  className="px-3 py-1.5 rounded-xl border border-[#DFD4B8] text-sm"
+                  className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
                 />
               </div>
             </div>
@@ -425,25 +370,35 @@ export const ReportsSettingsPage: React.FC = () => {
                 type="button"
                 onClick={async () => {
                   const csv = buildGstBillsCsv(reportBills);
-                  await saveTextFile(`Deep-Jewellers-GST-Report-${fromDate}-to-${toDate}.csv`, csv, 'text/csv;charset=utf-8');
-                  notify('CA-ready GST Excel/CSV report download ho gayi ✓', 'success');
+                  const res = await saveTextToDownloads(
+                    `Deep-Jewellers-GST-${fromDate}-to-${toDate}.csv`,
+                    csv,
+                    'text/csv;charset=utf-8',
+                    true
+                  );
+                  notify(`Saved: ${res.location}`, 'success');
                 }}
-                className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1.5"
+                className="h-10 px-3.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-medium flex items-center gap-1.5"
               >
                 <FileSpreadsheet className="w-4 h-4" />
-                Download GST Excel/CSV
+                {t.reports.downloadGstCsv}
               </button>
               <button
                 type="button"
                 onClick={async () => {
                   const csv = buildHsnSummaryCsv(reportBills);
-                  await saveTextFile(`Deep-Jewellers-HSN-Summary-${fromDate}-to-${toDate}.csv`, csv, 'text/csv;charset=utf-8');
-                  notify('HSN Summary CSV download ho gayi ✓', 'success');
+                  const res = await saveTextToDownloads(
+                    `Deep-Jewellers-HSN-${fromDate}-to-${toDate}.csv`,
+                    csv,
+                    'text/csv;charset=utf-8',
+                    true
+                  );
+                  notify(`Saved: ${res.location}`, 'success');
                 }}
-                className="px-4 py-2 rounded-xl border border-[#DFD4B8] bg-[#FBF5E6] hover:bg-[#F3E5C2] text-[#6E4F12] text-xs font-semibold flex items-center gap-1.5"
+                className="h-10 px-3.5 rounded-lg border border-[#DDD2B8] bg-[#FAF4E4] hover:bg-[#F3E5C2] text-[#5C410D] text-xs font-medium flex items-center gap-1.5"
               >
                 <Download className="w-4 h-4" />
-                HSN Summary CSV
+                {t.reports.downloadHsnCsv}
               </button>
             </div>
           </div>
@@ -451,135 +406,124 @@ export const ReportsSettingsPage: React.FC = () => {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {[
               { label: 'Taxable Value', val: formatRupees(reportStats.taxable) },
-              { label: 'Total GST (CGST+SGST+IGST)', val: formatRupees(reportStats.cgst + reportStats.sgst + reportStats.igst) },
-              { label: 'Old Gold Exchanged', val: formatRupees(reportStats.oldGold) },
-              { label: 'Net Sales (Active)', val: formatRupees(reportStats.netSales) },
+              { label: 'Total GST', val: formatRupees(reportStats.cgst + reportStats.sgst + reportStats.igst) },
+              { label: 'Old Gold Exchange', val: formatRupees(reportStats.oldGold) },
+              { label: 'Net Sales', val: formatRupees(reportStats.netSales) },
             ].map((card) => (
-              <div key={card.label} className="bg-white border border-[#E7DEC8] rounded-2xl p-4">
-                <div className="text-xs text-neutral-500">{card.label}</div>
-                <div className="text-lg font-bold tabular-nums text-[#1E1B18] mt-1">{card.val}</div>
+              <div key={card.label} className="bg-white border border-[#E5DCC5] rounded-xl p-4">
+                <div className="text-xs text-[#736A5B]">{card.label}</div>
+                <div className="text-lg font-semibold tabular-nums text-[#1A1714] mt-1">{card.val}</div>
               </div>
             ))}
           </div>
 
-          <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4 text-xs grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 text-xs grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div>
-              <span className="text-neutral-500">Tax Invoices:</span>{' '}
-              <strong className="text-sm">{reportStats.count}</strong>
+              <span className="text-[#736A5B]">Invoices:</span> <strong className="text-sm">{reportStats.count}</strong>
             </div>
             <div>
-              <span className="text-neutral-500">CGST:</span>{' '}
+              <span className="text-[#736A5B]">CGST:</span>{' '}
               <strong className="tabular-nums">{formatRupees(reportStats.cgst)}</strong>
             </div>
             <div>
-              <span className="text-neutral-500">SGST:</span>{' '}
+              <span className="text-[#736A5B]">SGST:</span>{' '}
               <strong className="tabular-nums">{formatRupees(reportStats.sgst)}</strong>
             </div>
             <div>
-              <span className="text-neutral-500">Pending Udhaar:</span>{' '}
-              <strong className="text-red-600 tabular-nums">{formatRupees(reportStats.udhaar)}</strong>
+              <span className="text-[#736A5B]">Pending Due:</span>{' '}
+              <strong className="text-[#B91C1C] tabular-nums">{formatRupees(reportStats.udhaar)}</strong>
             </div>
           </div>
         </div>
       )}
 
-      {/* ================= TAB 2: OWNER SETTINGS STUDIO ================= */}
+      {/* ================= TAB 2: SHOP SETTINGS ================= */}
       {subTab === 'settings' && (
         <>
           {!isUnlocked ? (
-            <div className="bg-white border border-[#E7DEC8] rounded-2xl p-8 text-center space-y-3">
-              <div className="w-12 h-12 mx-auto rounded-2xl bg-[#FBF5E6] text-[#9E7320] flex items-center justify-center">
-                <Lock className="w-6 h-6" />
+            <div className="bg-white border border-[#E5DCC5] rounded-xl p-8 text-center space-y-3">
+              <div className="w-11 h-11 mx-auto rounded-xl bg-[#FAF4E4] text-[#946B1B] flex items-center justify-center">
+                <Lock className="w-5 h-5" />
               </div>
-              <h3 className="font-bold text-base text-[#1E1B18]">Owner Settings Locked</h3>
-              <p className="text-xs text-neutral-600 max-w-md mx-auto">
-                GSTIN, Bank Details, Address, Signature aur Print Settings edit karne ke liye Owner PIN / Password se unlock karein.
-              </p>
+              <h3 className="font-semibold text-base text-[#1A1714]">{t.reports.settingsLockedTitle}</h3>
+              <p className="text-xs text-[#736A5B] max-w-sm mx-auto">{t.reports.settingsLockedDesc}</p>
               <button
                 type="button"
                 onClick={() => setPinModalOpen(true)}
-                className="px-5 py-2.5 rounded-xl bg-[#9E7320] hover:bg-[#825D15] text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                className="h-10 px-4 rounded-lg bg-[#946B1B] hover:bg-[#7A5712] text-white text-xs font-medium inline-flex items-center gap-1.5"
               >
                 <Unlock className="w-4 h-4" />
-                Unlock with Owner PIN
+                {t.reports.unlockWithPin}
               </button>
             </div>
           ) : (
             <div className="space-y-4">
               <form onSubmit={handleSaveShopSettings} className="space-y-4">
-                {/* Shop Profile & Full Address */}
-                <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4 sm:p-5 space-y-3.5">
-                  <h3 className="font-bold text-sm text-[#1E1B18]">1. Shop Details, Full Address &amp; GSTIN</h3>
+                {/* 1. Shop Details */}
+                <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 sm:p-5 space-y-3.5">
+                  <h3 className="text-sm font-semibold text-[#1A1714]">Shop Profile &amp; GSTIN</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
                     <label className="space-y-1">
-                      <span className="text-neutral-600 font-medium">Shop Name</span>
+                      <span className="text-[#5C5446] font-medium">Shop Name</span>
                       <input
                         value={draft.shopName}
                         onChange={(e) => setDraft({ ...draft, shopName: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm font-semibold"
+                        className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm font-medium"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-neutral-600 font-medium">Subtitle Badge</span>
+                      <span className="text-[#5C5446] font-medium">Subtitle</span>
                       <input
                         value={draft.subtitle}
                         onChange={(e) => setDraft({ ...draft, subtitle: e.target.value })}
-                        placeholder="Ornaments"
-                        className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
+                        className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-neutral-600 font-medium">Shop Mobile No.</span>
+                      <span className="text-[#5C5446] font-medium">Mobile Number</span>
                       <input
                         value={draft.phone}
                         onChange={(e) => setDraft({ ...draft, phone: e.target.value })}
                         placeholder="94516XXXXX"
-                        className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm tabular-nums"
+                        className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm tabular-nums"
                       />
                     </label>
 
                     <label className="space-y-1 sm:col-span-2">
-                      <span className="text-neutral-600 font-medium">Address Line 1 (Shop / Bazaar / Town)</span>
+                      <span className="text-[#5C5446] font-medium">Address Line 1</span>
                       <input
                         value={draft.addressLine1}
                         onChange={(e) => setDraft({ ...draft, addressLine1: e.target.value })}
-                        placeholder="Ramgarh – Sonbhadra (U.P.)"
-                        className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
+                        className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-neutral-600 font-medium">Pin Code (Optional)</span>
+                      <span className="text-[#5C5446] font-medium">PIN Code</span>
                       <input
                         value={draft.pincode}
                         onChange={(e) => setDraft({ ...draft, pincode: e.target.value })}
-                        placeholder="231213"
-                        className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm tabular-nums"
+                        className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm tabular-nums"
                       />
                     </label>
 
                     <label className="space-y-1">
-                      <span className="text-neutral-600 font-medium">Address Line 2 (Landmark / Gali — Optional)</span>
+                      <span className="text-[#5C5446] font-medium">Address Line 2</span>
                       <input
                         value={draft.addressLine2}
                         onChange={(e) => setDraft({ ...draft, addressLine2: e.target.value })}
-                        placeholder="Main Market"
-                        className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
+                        className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
                       />
                     </label>
 
                     <label className="space-y-1">
-                      <span className="text-neutral-600 font-medium">State &amp; GST Code</span>
+                      <span className="text-[#5C5446] font-medium">State</span>
                       <select
                         value={draft.stateCode}
                         onChange={(e) => {
                           const st = INDIAN_STATES.find((x) => x.code === e.target.value);
-                          setDraft({
-                            ...draft,
-                            stateCode: e.target.value,
-                            stateName: st?.name || draft.stateName,
-                          });
+                          setDraft({ ...draft, stateCode: e.target.value, stateName: st?.name || draft.stateName });
                         }}
-                        className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] bg-white text-sm"
+                        className="w-full h-10 px-2.5 rounded-lg border border-[#DDD2B8] bg-white text-sm"
                       >
                         {INDIAN_STATES.map((st) => (
                           <option key={st.code} value={st.code}>
@@ -590,28 +534,26 @@ export const ReportsSettingsPage: React.FC = () => {
                     </label>
 
                     <label className="space-y-1">
-                      <span className="text-neutral-600 font-medium">BIS / HUID License (Optional)</span>
+                      <span className="text-[#5C5446] font-medium">BIS License</span>
                       <input
                         value={draft.bisLicense}
                         onChange={(e) => setDraft({ ...draft, bisLicense: e.target.value })}
-                        placeholder="Optional"
-                        className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
+                        placeholder={t.common.optional}
+                        className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
                       />
                     </label>
 
                     <div className="sm:col-span-2 lg:col-span-3">
-                      <label className="block text-neutral-600 font-medium mb-1">
-                        GSTIN (Auto Checksum Validator — 0 vs O turant pakdega)
-                      </label>
+                      <label className="block text-[#5C5446] font-medium mb-1">GSTIN</label>
                       <input
                         value={draft.gstin}
                         maxLength={15}
                         onChange={(e) => setDraft({ ...draft, gstin: e.target.value.toUpperCase() })}
-                        placeholder="e.g. 09ALRPK6722H1Z_"
-                        className="w-full sm:w-80 px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm font-mono uppercase"
+                        placeholder="15-character GSTIN"
+                        className="w-full sm:w-80 h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm font-mono uppercase"
                       />
                       {draft.gstin && (
-                        <p className={`text-xs mt-1 font-medium ${gstinCheck.valid ? 'text-emerald-700' : 'text-red-600'}`}>
+                        <p className={`text-xs mt-1 font-medium ${gstinCheck.valid ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>
                           {gstinCheck.message}
                         </p>
                       )}
@@ -619,67 +561,66 @@ export const ReportsSettingsPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Bank Details & UPI QR */}
-                <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4 sm:p-5 space-y-3.5">
-                  <h3 className="font-bold text-sm text-[#1E1B18]">2. Bank Details &amp; UPI QR Code</h3>
+                {/* 2. Bank & UPI */}
+                <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 sm:p-5 space-y-3.5">
+                  <h3 className="text-sm font-semibold text-[#1A1714]">Bank &amp; UPI QR</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
                     <label className="space-y-1">
-                      <span className="text-neutral-600 font-medium">Bank Name</span>
+                      <span className="text-[#5C5446] font-medium">Bank Name</span>
                       <input
                         value={draft.bankName}
                         onChange={(e) => setDraft({ ...draft, bankName: e.target.value })}
-                        placeholder="e.g. Indian Bank / SBI"
-                        className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
+                        placeholder="Indian Bank / SBI"
+                        className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-neutral-600 font-medium">Account Number</span>
+                      <span className="text-[#5C5446] font-medium">Account Number</span>
                       <input
                         value={draft.bankAccountNo}
                         onChange={(e) => setDraft({ ...draft, bankAccountNo: e.target.value })}
-                        placeholder="Account No."
-                        className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm tabular-nums"
+                        className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm tabular-nums"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-neutral-600 font-medium">11-Digit IFSC Code</span>
+                      <span className="text-[#5C5446] font-medium">IFSC Code</span>
                       <input
                         value={draft.bankIfsc}
                         maxLength={11}
                         onChange={(e) => setDraft({ ...draft, bankIfsc: e.target.value.toUpperCase() })}
-                        placeholder="e.g. IDIB000R123"
-                        className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm font-mono uppercase"
+                        placeholder="11-char IFSC"
+                        className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm font-mono uppercase"
                       />
                       {draft.bankIfsc && (
-                        <span className={`block text-[11px] font-medium ${ifscCheck.valid ? 'text-emerald-700' : 'text-red-600'}`}>
+                        <span className={`block text-xs font-medium ${ifscCheck.valid ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>
                           {ifscCheck.message}
                         </span>
                       )}
                     </label>
                     <label className="space-y-1">
-                      <span className="text-neutral-600 font-medium">Shop UPI ID (QR Code ke liye)</span>
+                      <span className="text-[#5C5446] font-medium">UPI ID</span>
                       <input
                         value={draft.upiId}
                         onChange={(e) => setDraft({ ...draft, upiId: e.target.value })}
-                        placeholder="e.g. deepjewellers@okaxis"
-                        className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
+                        placeholder="shop@okaxis"
+                        className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
                       />
                     </label>
                   </div>
-                  <label className="flex items-center gap-2 text-xs font-medium text-neutral-700 cursor-pointer">
+                  <label className="flex items-center gap-2 text-xs font-medium text-[#5C5446] cursor-pointer">
                     <input
                       type="checkbox"
                       checked={draft.showUpiQr}
                       onChange={(e) => setDraft({ ...draft, showUpiQr: e.target.checked })}
-                      className="accent-[#9E7320]"
+                      className="accent-[#946B1B]"
                     />
-                    Bill PDF par auto-generated UPI QR Code print karein (jab UPI ID set ho)
+                    Print UPI QR code on invoices
                   </label>
                 </div>
 
-                {/* Signature Studio */}
-                <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4 sm:p-5 space-y-3">
-                  <h3 className="font-bold text-sm text-[#1E1B18]">3. Signature Studio (Digital Crop ya Manual Sign)</h3>
+                {/* 3. Signature */}
+                <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 sm:p-5 space-y-3">
+                  <h3 className="text-sm font-semibold text-[#1A1714]">Authorised Signature</h3>
                   <SignatureCropper
                     mode={draft.signatureMode}
                     signatureDataUrl={draft.signatureDataUrl}
@@ -689,104 +630,102 @@ export const ReportsSettingsPage: React.FC = () => {
                   />
                 </div>
 
-                {/* Print Defaults & Bill Series */}
-                <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4 sm:p-5 space-y-3.5">
-                  <h3 className="font-bold text-sm text-[#1E1B18]">4. Default Printer, Paper Size &amp; Bill Number Format</h3>
+                {/* 4. Print & Series Defaults */}
+                <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 sm:p-5 space-y-3.5">
+                  <h3 className="text-sm font-semibold text-[#1A1714]">Print &amp; Invoice Defaults</h3>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                     <label className="space-y-1">
-                      <span className="text-neutral-600 font-medium">Default Paper Size</span>
+                      <span className="text-[#5C5446] font-medium">Default Paper Size</span>
                       <select
                         value={draft.defaultPaperSize}
                         onChange={(e) => setDraft({ ...draft, defaultPaperSize: e.target.value as PaperSize })}
-                        className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] bg-white text-sm"
+                        className="w-full h-10 px-2.5 rounded-lg border border-[#DDD2B8] bg-white text-sm"
                       >
-                        <option value="a4">A4 Full Page (Default)</option>
-                        <option value="a5">A5 Portrait (Bill Book Size)</option>
-                        <option value="a4_2up">A4 Half (2 Copies: Original + Duplicate)</option>
+                        <option value="a4">A4 Full Page</option>
+                        <option value="a5">A5 Portrait</option>
+                        <option value="a4_2up">2-on-A4 (Original + Duplicate)</option>
                       </select>
                     </label>
                     <label className="space-y-1">
-                      <span className="text-neutral-600 font-medium">Default Printer Theme</span>
+                      <span className="text-[#5C5446] font-medium">Print Theme</span>
                       <select
                         value={draft.defaultPrintTheme}
                         onChange={(e) => setDraft({ ...draft, defaultPrintTheme: e.target.value as PrintTheme })}
-                        className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] bg-white text-sm"
+                        className="w-full h-10 px-2.5 rounded-lg border border-[#DDD2B8] bg-white text-sm"
                       >
-                        <option value="gold">Color Gold (Color Inkjet Printer)</option>
-                        <option value="bw">Black &amp; White Laser (Ink-Saver)</option>
+                        <option value="gold">Color Gold</option>
+                        <option value="bw">Black &amp; White Laser</option>
                       </select>
                     </label>
                     <label className="space-y-1">
-                      <span className="text-neutral-600 font-medium">Default Bill Language</span>
+                      <span className="text-[#5C5446] font-medium">Invoice Language</span>
                       <select
                         value={draft.defaultInvoiceLang}
                         onChange={(e) => setDraft({ ...draft, defaultInvoiceLang: e.target.value as AppLang })}
-                        className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] bg-white text-sm"
+                        className="w-full h-10 px-2.5 rounded-lg border border-[#DDD2B8] bg-white text-sm"
                       >
-                        <option value="bilingual">हिन्दी + English (Both)</option>
-                        <option value="en">English Only</option>
-                        <option value="hi">हिन्दी (Pure Hindi)</option>
+                        <option value="bilingual">English + हिन्दी</option>
+                        <option value="en">English</option>
+                        <option value="hi">हिन्दी</option>
                       </select>
                     </label>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                  <div className="grid grid-cols-3 gap-2.5 text-xs">
                     <label className="space-y-1">
-                      <span className="text-neutral-600 font-medium">Windows Invoice Prefix</span>
+                      <span className="text-[#5C5446] font-medium">Desktop Prefix</span>
                       <input
                         value={draft.invoicePrefixWin}
                         onChange={(e) => setDraft({ ...draft, invoicePrefixWin: e.target.value.toUpperCase() })}
-                        className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm font-mono"
+                        className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm font-mono"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-neutral-600 font-medium">Android Invoice Prefix</span>
+                      <span className="text-[#5C5446] font-medium">Mobile Prefix</span>
                       <input
                         value={draft.invoicePrefixMobile}
                         onChange={(e) => setDraft({ ...draft, invoicePrefixMobile: e.target.value.toUpperCase() })}
-                        className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm font-mono"
+                        className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm font-mono"
                       />
                     </label>
                     <label className="space-y-1">
-                      <span className="text-neutral-600 font-medium">Estimate Prefix</span>
+                      <span className="text-[#5C5446] font-medium">Estimate Prefix</span>
                       <input
                         value={draft.estimatePrefix}
                         onChange={(e) => setDraft({ ...draft, estimatePrefix: e.target.value.toUpperCase() })}
-                        className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm font-mono"
+                        className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm font-mono"
                       />
                     </label>
                   </div>
 
                   <div>
-                    <label className="block text-xs text-neutral-600 font-medium mb-1">
-                      Bill Terms &amp; Conditions (Har line alag point banegi)
-                    </label>
+                    <label className="block text-xs text-[#5C5446] font-medium mb-1">Terms &amp; Conditions</label>
                     <textarea
-                      rows={3}
+                      rows={2}
                       value={termsText}
                       onChange={(e) => setTermsText(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-xs"
+                      className="w-full p-2.5 rounded-lg border border-[#DDD2B8] text-xs"
                     />
                   </div>
 
-                  <div className="flex flex-wrap gap-5 text-xs">
+                  <div className="flex flex-wrap gap-5 text-xs text-[#5C5446]">
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={draft.showWatermark}
                         onChange={(e) => setDraft({ ...draft, showWatermark: e.target.checked })}
-                        className="accent-[#9E7320]"
+                        className="accent-[#946B1B]"
                       />
-                      Subtle DJ Logo Watermark on PDF
+                      Logo Watermark
                     </label>
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={draft.showCopyTag}
                         onChange={(e) => setDraft({ ...draft, showCopyTag: e.target.checked })}
-                        className="accent-[#9E7320]"
+                        className="accent-[#946B1B]"
                       />
-                      Show &quot;Original for Recipient&quot; Tag
+                      Original / Duplicate Tag
                     </label>
                   </div>
                 </div>
@@ -794,66 +733,63 @@ export const ReportsSettingsPage: React.FC = () => {
                 <div className="flex justify-end">
                   <button
                     type="submit"
-                    className="px-6 py-3 rounded-xl bg-[#9E7320] hover:bg-[#825D15] text-white font-bold text-sm shadow-md flex items-center gap-2"
+                    className="h-10 px-5 rounded-lg bg-[#946B1B] hover:bg-[#7A5712] text-white font-medium text-sm flex items-center gap-2"
                   >
                     <Check className="w-4 h-4" />
-                    Save All Shop Settings
+                    {t.reports.saveAllSettings}
                   </button>
                 </div>
               </form>
 
-              {/* Owner PIN Setup */}
+              {/* Owner PIN */}
               <form
                 onSubmit={handleSetOwnerPin}
-                className="bg-white border border-[#E7DEC8] rounded-2xl p-4 sm:p-5 space-y-3"
+                className="bg-white border border-[#E5DCC5] rounded-xl p-4 sm:p-5 space-y-3"
               >
                 <div className="flex items-center gap-2">
-                  <KeyRound className="w-4 h-4 text-[#9E7320]" />
-                  <h3 className="font-bold text-sm text-[#1E1B18]">
-                    5. Owner Password / PIN ({hasPin ? 'Active ✓ — Change karein' : 'Abhi Set Nahi Hai'})
+                  <KeyRound className="w-4 h-4 text-[#946B1B]" />
+                  <h3 className="text-sm font-semibold text-[#1A1714]">
+                    Owner PIN {hasPin ? '(Active)' : '(Optional)'}
                   </h3>
                 </div>
-                <p className="text-xs text-neutral-600">
-                  Owner PIN set karne ke baad Settings edit karne ya Finalized Bill cancel karne par PIN maangega (normal billing bina password ke fast chalegi).
-                </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
                   <input
                     type="password"
                     value={newPin}
                     onChange={(e) => setNewPin(e.target.value)}
-                    placeholder="New Owner PIN / Password"
-                    className="px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
+                    placeholder="New PIN"
+                    className="h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
                   />
                   <input
                     type="password"
                     value={confirmPin}
                     onChange={(e) => setConfirmPin(e.target.value)}
-                    placeholder="Confirm PIN / Password"
-                    className="px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
+                    placeholder="Confirm PIN"
+                    className="h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
                   />
                   <button
                     type="submit"
-                    className="px-4 py-2 rounded-xl bg-neutral-900 hover:bg-black text-white text-xs font-semibold"
+                    className="h-10 px-4 rounded-lg bg-[#1A1714] hover:bg-black text-white text-xs font-medium"
                   >
-                    {hasPin ? 'Update Owner PIN' : 'Set Owner PIN'}
+                    {hasPin ? 'Update PIN' : 'Set Owner PIN'}
                   </button>
                 </div>
               </form>
 
-              {/* Quick Item Presets Manager */}
-              <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4 sm:p-5 space-y-3">
-                <h3 className="font-bold text-sm text-[#1E1B18]">6. Quick Item Dropdown Options (Presets)</h3>
+              {/* Item Presets */}
+              <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 sm:p-5 space-y-3">
+                <h3 className="text-sm font-semibold text-[#1A1714]">Quick Item Presets</h3>
                 <form onSubmit={handleAddPreset} className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                   <input
                     value={presetName}
                     onChange={(e) => setPresetName(e.target.value)}
-                    placeholder="Naya item (e.g. झुमकी / Gold Bali)"
-                    className="col-span-2 px-3 py-1.5 rounded-xl border border-[#DFD4B8] text-xs"
+                    placeholder="Item name"
+                    className="col-span-2 h-9 px-3 rounded-lg border border-[#DDD2B8] text-xs"
                   />
                   <select
                     value={presetHsn}
                     onChange={(e) => setPresetHsn(e.target.value)}
-                    className="px-2 py-1.5 rounded-xl border border-[#DFD4B8] text-xs bg-white"
+                    className="h-9 px-2 rounded-lg border border-[#DDD2B8] text-xs bg-white"
                   >
                     {HSN_OPTIONS.map((h) => (
                       <option key={h.code} value={h.code}>
@@ -868,7 +804,7 @@ export const ReportsSettingsPage: React.FC = () => {
                       setPresetMetal(m);
                       setPresetUnit(m === 'silver' ? '1kg' : m === 'gold' ? '10gm' : 'pcs');
                     }}
-                    className="px-2 py-1.5 rounded-xl border border-[#DFD4B8] text-xs bg-white"
+                    className="h-9 px-2 rounded-lg border border-[#DDD2B8] text-xs bg-white"
                   >
                     <option value="gold">Gold</option>
                     <option value="silver">Silver</option>
@@ -877,7 +813,7 @@ export const ReportsSettingsPage: React.FC = () => {
                   </select>
                   <button
                     type="submit"
-                    className="px-3 py-1.5 rounded-xl bg-[#9E7320] text-white text-xs font-semibold flex items-center justify-center gap-1"
+                    className="h-9 px-3 rounded-lg bg-[#946B1B] text-white text-xs font-medium flex items-center justify-center gap-1"
                   >
                     <Plus className="w-3.5 h-3.5" /> Add
                   </button>
@@ -887,14 +823,13 @@ export const ReportsSettingsPage: React.FC = () => {
                   {presets.map((p) => (
                     <span
                       key={p.id}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FAF8F4] border border-[#E7DEC8] text-xs"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F8F5EE] border border-[#E5DCC5] text-xs"
                     >
                       <span>{p.name}</span>
-                      <span className="text-[10px] text-neutral-500">({p.hsn})</span>
                       <button
                         type="button"
                         onClick={() => deletePreset(p.id)}
-                        className="text-red-500 hover:text-red-700"
+                        className="text-[#B91C1C]"
                         title="Remove"
                       >
                         <Trash2 className="w-3 h-3" />
@@ -908,26 +843,28 @@ export const ReportsSettingsPage: React.FC = () => {
         </>
       )}
 
-      {/* ================= TAB 3: CLOUD SYNC, BACKUP & UPDATES ================= */}
+      {/* ================= TAB 3: SIMPLE LIVE SYNC, DOWNLOADS BACKUP & UPDATES ================= */}
       {subTab === 'cloud' && (
         <div className="space-y-4">
-          {/* Supabase 2-Way Sync Card */}
-          <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4 sm:p-5 space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Cloud className="w-5 h-5 text-[#9E7320]" />
+          {/* 1. Live Cloud Sync (Windows <-> Android) */}
+          <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 sm:p-5 space-y-3.5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-[#FAF4E4] text-[#946B1B] flex items-center justify-center shrink-0">
+                  <Cloud className="w-4 h-4" />
+                </div>
                 <div>
-                  <h3 className="font-bold text-sm text-[#1E1B18]">
-                    Supabase 2-Way Cloud Sync (Windows Laptop ↔ Android Phone)
-                  </h3>
-                  <p className="text-xs text-neutral-500">
+                  <h3 className="text-sm font-semibold text-[#1A1714]">{t.reports.cloudSyncTitle}</h3>
+                  <p className="text-xs text-[#736A5B] mt-0.5">
                     {isCloudConfigured()
-                      ? `Pending Outbox: ${outbox.length} • Last Sync: ${
-                          syncMeta.lastSyncedAt
-                            ? new Date(syncMeta.lastSyncedAt).toLocaleString('en-IN')
-                            : 'Not synced yet'
-                        }`
-                      : 'Supabase URL configured nahi hai (.env check karein).'}
+                      ? syncMeta.cloudEmail
+                        ? `Pending: ${outbox.length} • Last synced: ${
+                            syncMeta.lastSyncedAt
+                              ? new Date(syncMeta.lastSyncedAt).toLocaleString('en-IN')
+                              : 'Never'
+                          }`
+                        : 'Sign in once with your Shop Email & Password to auto-sync Desktop & Mobile.'
+                      : 'Cloud endpoint not configured.'}
                   </p>
                 </div>
               </div>
@@ -937,186 +874,120 @@ export const ReportsSettingsPage: React.FC = () => {
                   <button
                     type="button"
                     disabled={syncStatus === 'syncing'}
-                    onClick={() => syncNow(false)}
-                    className="px-3.5 py-2 rounded-xl bg-[#9E7320] hover:bg-[#825D15] text-white text-xs font-semibold flex items-center gap-1.5"
+                    onClick={() => syncNow({ silent: false, fullPush: true, fullPull: true })}
+                    className="h-9 px-3.5 rounded-lg bg-[#946B1B] hover:bg-[#7A5712] text-white text-xs font-medium flex items-center gap-1.5"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
-                    {syncStatus === 'syncing' ? 'Syncing...' : 'Sync Now'}
+                    {t.common.syncNow}
                   </button>
                   <button
                     type="button"
                     onClick={handleCloudSignOut}
-                    className="px-3 py-2 rounded-xl border border-neutral-200 text-xs font-semibold text-neutral-700 flex items-center gap-1"
+                    className="h-9 px-3 rounded-lg border border-[#DDD2B8] text-xs font-medium text-[#5C5446] flex items-center gap-1"
                   >
                     <LogOut className="w-3.5 h-3.5" />
-                    Sign Out
+                    {t.reports.signOut}
                   </button>
                 </div>
               )}
             </div>
 
+            {syncStatus === 'error' && syncMessage && (
+              <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-[#991B1B] flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{syncMessage}</span>
+              </div>
+            )}
+
             {syncMeta.cloudEmail ? (
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
-                Connected as <strong>{syncMeta.cloudEmail}</strong> • Har naya bill aur payment internet milte hi background me sync hoga.
+              <div className="px-3.5 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-[#166534] flex items-center justify-between gap-2">
+                <span>
+                  {t.reports.cloudConnectedAs}: <strong>{syncMeta.cloudEmail}</strong>
+                </span>
+                <span className="font-medium">Realtime Active</span>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 items-end pt-1">
+              <form onSubmit={handleConnectCloud} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
                 <input
                   type="email"
+                  required
                   value={cloudEmail}
                   onChange={(e) => setCloudEmail(e.target.value)}
-                  placeholder="Shop Cloud Email"
-                  className="px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
+                  placeholder="Shop Email"
+                  className="h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
                 />
                 <input
                   type="password"
+                  required
                   value={cloudPassword}
                   onChange={(e) => setCloudPassword(e.target.value)}
-                  placeholder="Cloud Password"
-                  className="px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
+                  placeholder="Shop Password"
+                  className="h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
                 />
                 <button
-                  type="button"
+                  type="submit"
                   disabled={cloudBusy}
-                  onClick={() => handleCloudSignIn('signin')}
-                  className="px-4 py-2 rounded-xl bg-[#9E7320] hover:bg-[#825D15] text-white text-xs font-semibold"
+                  className="h-10 px-4 rounded-lg bg-[#946B1B] hover:bg-[#7A5712] disabled:opacity-50 text-white text-sm font-medium"
                 >
-                  Sign In Cloud
+                  {cloudBusy ? 'Connecting...' : t.reports.signIn}
                 </button>
-                <button
-                  type="button"
-                  disabled={cloudBusy}
-                  onClick={() => handleCloudSignIn('signup')}
-                  className="px-4 py-2 rounded-xl border border-[#DFD4B8] hover:bg-[#FAF8F4] text-[#6E4F12] text-xs font-semibold"
-                >
-                  Create Shop Account
-                </button>
-              </div>
+              </form>
             )}
           </div>
 
-          {/* AES-256 Encrypted Backup & Restore Wizard */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Take Backup */}
-            <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4 sm:p-5 space-y-3">
-              <div className="flex items-center gap-2">
-                <Shield className="w-5 h-5 text-emerald-700" />
-                <div>
-                  <h3 className="font-bold text-sm text-[#1E1B18]">Encrypted Full Backup (AES-256-GCM)</h3>
-                  <p className="text-xs text-neutral-500">
-                    Recovery password yaad rakhein — isi se naye laptop/phone par data restore hoga.
-                  </p>
-                </div>
-              </div>
-
-              <input
-                type="password"
-                value={recoveryPassword}
-                onChange={(e) => setRecoveryPassword(e.target.value)}
-                placeholder="Backup Recovery Password dalein..."
-                className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
-              />
-
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={handleLocalEncryptedBackup}
-                  className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#9E7320] hover:bg-[#825D15] text-white text-xs font-semibold flex items-center justify-center gap-1.5"
-                >
-                  <HardDriveDownload className="w-4 h-4" />
-                  Save to PC / Pen Drive
-                </button>
-                <button
-                  type="button"
-                  disabled={cloudBusy || !syncMeta.cloudEmail}
-                  onClick={handleCloudEncryptedBackup}
-                  className="flex-1 px-3.5 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-40 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
-                >
-                  <CloudUpload className="w-4 h-4" />
-                  Upload Cloud Backup
-                </button>
-              </div>
-
-              {backupLogs.length > 0 && (
-                <div className="text-[11px] text-neutral-500 pt-1">
-                  Last backup: <strong>{backupLogs[0].fileName}</strong> ({backupLogs[0].target}) •{' '}
-                  {new Date(backupLogs[0].createdAt).toLocaleString('en-IN')}
-                </div>
-              )}
+          {/* 2. Simple 2-Button Backup & Restore (Downloads Folder — Zero Recovery Password Jhanjhat!) */}
+          <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 sm:p-5 space-y-3.5">
+            <div>
+              <h3 className="text-sm font-semibold text-[#1A1714]">{t.reports.backupTitle}</h3>
+              <p className="text-xs text-[#736A5B] mt-0.5">{t.reports.backupDesc}</p>
             </div>
 
-            {/* Restore Wizard */}
-            <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4 sm:p-5 space-y-3">
-              <div className="flex items-center gap-2">
-                <CloudDownload className="w-5 h-5 text-[#9E7320]" />
-                <div>
-                  <h3 className="font-bold text-sm text-[#1E1B18]">Restore Wizard (Purana Data Wapas Laayein)</h3>
-                  <p className="text-xs text-neutral-500">
-                    Naye laptop par Pen Drive ya Cloud snapshot se 10 second me data restore karein.
-                  </p>
-                </div>
-              </div>
-
-              <input
-                type="password"
-                value={restorePassword}
-                onChange={(e) => setRestorePassword(e.target.value)}
-                placeholder="Backup Recovery Password dalein..."
-                className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={handleDownloadBackup}
+                className="h-11 px-4 rounded-lg bg-[#946B1B] hover:bg-[#7A5712] text-white text-sm font-medium flex items-center justify-center gap-2"
+              >
+                <HardDriveDownload className="w-4 h-4" />
+                {t.reports.downloadBackup}
+              </button>
 
               <input
                 ref={restoreInputRef}
                 type="file"
-                accept=".djbackup,.json"
-                onChange={handleLocalFileRestore}
+                accept=".json"
+                onChange={handleRestoreBackupFile}
                 className="hidden"
               />
-
               <button
                 type="button"
                 onClick={() => restoreInputRef.current?.click()}
-                className="w-full px-4 py-2.5 rounded-xl border border-[#DFD4B8] bg-[#FAF8F4] hover:bg-[#FBF5E6] text-[#6E4F12] text-xs font-semibold flex items-center justify-center gap-1.5"
+                className="h-11 px-4 rounded-lg border border-[#DDD2B8] bg-[#FAF4E4] hover:bg-[#F3E5C2] text-[#5C410D] text-sm font-medium flex items-center justify-center gap-2"
               >
                 <Upload className="w-4 h-4" />
-                Pick .djbackup File from PC / Pen Drive
+                {t.reports.restoreBackup}
               </button>
-
-              {cloudSnapshots.length > 0 && (
-                <div className="space-y-1.5 pt-1">
-                  <div className="text-[11px] font-semibold text-neutral-600">Cloud Snapshots ({cloudSnapshots.length}):</div>
-                  <div className="max-h-32 overflow-y-auto divide-y divide-neutral-100 border border-[#E7DEC8] rounded-xl">
-                    {cloudSnapshots.map((snap) => (
-                      <div key={snap.name} className="px-3 py-2 flex items-center justify-between text-xs">
-                        <span className="truncate font-mono text-[11px]">{snap.name}</span>
-                        <button
-                          type="button"
-                          onClick={() => handleCloudRestore(snap.name)}
-                          className="text-emerald-700 font-semibold hover:underline shrink-0 ml-2"
-                        >
-                          Restore
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
+
+            {backupLogs.length > 0 && (
+              <div className="text-xs text-[#736A5B]">
+                Last backup: <strong className="text-[#1A1714]">{backupLogs[0].fileName}</strong> •{' '}
+                {new Date(backupLogs[0].createdAt).toLocaleString('en-IN')}
+              </div>
+            )}
           </div>
 
-          {/* Remote Auto-Updater Card */}
-          <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
+          {/* 3. Software Updates */}
+          <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#FBF5E6] text-[#9E7320] flex items-center justify-center">
-                <Sparkles className="w-5 h-5" />
+              <div className="w-9 h-9 rounded-lg bg-[#FAF4E4] text-[#946B1B] flex items-center justify-center">
+                <Sparkles className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="font-bold text-sm text-[#1E1B18]">
-                  App Updates (Current Version: v{APP_VERSION})
+                <h3 className="text-sm font-semibold text-[#1A1714]">
+                  {t.reports.updatesTitle} (v{APP_VERSION})
                 </h3>
-                <p className="text-xs text-neutral-500">
-                  GitHub Releases (rahulhingve/deepJewellers) se 1-click signed update — aapka data 100% safe rehta hai.
-                </p>
+                <p className="text-xs text-[#736A5B]">Checks GitHub Releases for Windows &amp; Android updates.</p>
               </div>
             </div>
 
@@ -1125,20 +996,18 @@ export const ReportsSettingsPage: React.FC = () => {
                 type="button"
                 disabled={checkingUpdate}
                 onClick={handleCheckUpdate}
-                className="px-4 py-2 rounded-xl border border-[#DFD4B8] hover:bg-[#FAF8F4] text-xs font-semibold"
+                className="h-9 px-3.5 rounded-lg border border-[#DDD2B8] hover:bg-[#FAF4E4] text-xs font-medium"
               >
-                {checkingUpdate ? 'Checking...' : 'Check for Updates'}
+                {checkingUpdate ? 'Checking...' : t.reports.checkUpdates}
               </button>
 
               {updateInfo?.available && (
                 <button
                   type="button"
                   onClick={handleInstallUpdate}
-                  className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
+                  className="h-9 px-3.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-medium"
                 >
-                  {updateProgress !== null
-                    ? `Updating ${updateProgress}%...`
-                    : `Install v${updateInfo.latestVersion}`}
+                  {updateProgress !== null ? `Updating ${updateProgress}%` : `Install v${updateInfo.latestVersion}`}
                 </button>
               )}
             </div>

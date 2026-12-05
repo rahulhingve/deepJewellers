@@ -14,8 +14,6 @@ export const SignatureCropper: React.FC<SignatureCropperProps> = ({
 }) => {
   const [rawImageSrc, setRawImageSrc] = useState<string | null>(null);
   const [imgObj, setImgObj] = useState<HTMLImageElement | null>(null);
-
-  // Crop rectangle in normalized 0..100 percentages
   const [cropX, setCropX] = useState(10);
   const [cropY, setCropY] = useState(20);
   const [cropW, setCropW] = useState(80);
@@ -46,7 +44,6 @@ export const SignatureCropper: React.FC<SignatureCropperProps> = ({
     reader.readAsDataURL(file);
   };
 
-  // Render cropped + background-cleaned signature preview on canvas
   useEffect(() => {
     if (!imgObj || !previewCanvasRef.current) return;
     const canvas = previewCanvasRef.current;
@@ -72,9 +69,8 @@ export const SignatureCropper: React.FC<SignatureCropperProps> = ({
       for (let i = 0; i < d.length; i += 4) {
         const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
         if (lum >= threshold) {
-          d[i + 3] = 0; // Transparent white paper background!
+          d[i + 3] = 0;
         } else {
-          // Darken ink slightly for razor-sharp print
           d[i] = Math.max(0, Math.round(d[i] * 0.85));
           d[i + 1] = Math.max(0, Math.round(d[i + 1] * 0.85));
           d[i + 2] = Math.max(0, Math.round(d[i + 2] * 0.85));
@@ -93,77 +89,60 @@ export const SignatureCropper: React.FC<SignatureCropperProps> = ({
   };
 
   return (
-    <div className="space-y-4">
-      {/* Mode Switcher */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+    <div className="space-y-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <button
           type="button"
           onClick={() => onChange({ signatureMode: 'manual', signatureDataUrl })}
-          className={`p-3.5 rounded-xl border text-left transition ${
+          className={`p-3 rounded-lg border text-left transition ${
             mode === 'manual'
-              ? 'border-[#9E7320] bg-[#FBF5E6] ring-1 ring-[#9E7320]'
-              : 'border-[#E7DEC8] bg-white hover:bg-[#FAF8F4]'
+              ? 'border-[#946B1B] bg-[#FAF4E4]'
+              : 'border-[#E5DCC5] bg-white hover:bg-[#F8F5EE]'
           }`}
         >
-          <div className="flex items-center gap-2 font-semibold text-sm text-[#1E1B18]">
-            <PenTool className="w-4 h-4 text-[#9E7320]" />
-            Manual Signature (Pen se Sign)
+          <div className="flex items-center gap-2 font-semibold text-sm text-[#1A1714]">
+            <PenTool className="w-4 h-4 text-[#946B1B]" />
+            Manual Sign
           </div>
-          <p className="text-xs text-neutral-600 mt-1">
-            Bill print hone ke baad owner khud pen se sign karenge (khali jagah chhootegi).
-          </p>
+          <p className="text-xs text-[#736A5B] mt-0.5">Leaves blank space on printed bills for pen signature.</p>
         </button>
 
         <button
           type="button"
           onClick={() => onChange({ signatureMode: 'digital', signatureDataUrl })}
-          className={`p-3.5 rounded-xl border text-left transition ${
+          className={`p-3 rounded-lg border text-left transition ${
             mode === 'digital'
-              ? 'border-[#9E7320] bg-[#FBF5E6] ring-1 ring-[#9E7320]'
-              : 'border-[#E7DEC8] bg-white hover:bg-[#FAF8F4]'
+              ? 'border-[#946B1B] bg-[#FAF4E4]'
+              : 'border-[#E5DCC5] bg-white hover:bg-[#F8F5EE]'
           }`}
         >
-          <div className="flex items-center gap-2 font-semibold text-sm text-[#1E1B18]">
-            <Crop className="w-4 h-4 text-[#9E7320]" />
-            Digital Signature (Auto-Print)
+          <div className="flex items-center gap-2 font-semibold text-sm text-[#1A1714]">
+            <Crop className="w-4 h-4 text-[#946B1B]" />
+            Digital Signature
           </div>
-          <p className="text-xs text-neutral-600 mt-1">
-            White paper par sign ki photo upload &amp; crop karein — har PDF par apne aap lagega.
-          </p>
+          <p className="text-xs text-[#736A5B] mt-0.5">Prints your cropped signature automatically on PDFs.</p>
         </button>
       </div>
 
-      {/* Digital Upload & Crop Studio */}
       {mode === 'digital' && (
-        <div className="p-4 rounded-xl border border-[#E7DEC8] bg-[#FAF8F4] space-y-4">
+        <div className="p-3.5 rounded-lg border border-[#E5DCC5] bg-[#F8F5EE] space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h4 className="text-sm font-semibold text-[#1E1B18]">Signature Photo Upload &amp; Crop</h4>
-              <p className="text-xs text-neutral-600">
-                Saaf white kagaz par blue/black pen se sign karke photo upload karein.
-              </p>
-            </div>
+            <span className="text-xs font-medium text-[#5C5446]">Upload a clear signature photo on white paper</span>
             <div className="flex items-center gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                onChange={handleFileSelect}
-                className="hidden"
-              />
+              <input ref={fileInputRef} type="file" accept="image/*" onChange={handleFileSelect} className="hidden" />
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="px-3.5 py-2 rounded-xl bg-[#9E7320] hover:bg-[#825D15] text-white text-xs font-semibold flex items-center gap-1.5"
+                className="h-9 px-3 rounded-lg bg-[#946B1B] hover:bg-[#7A5712] text-white text-xs font-medium flex items-center gap-1.5"
               >
                 <Upload className="w-3.5 h-3.5" />
-                Upload Sign Photo
+                Upload Photo
               </button>
               {signatureDataUrl && (
                 <button
                   type="button"
                   onClick={() => onChange({ signatureMode: 'digital', signatureDataUrl: '' })}
-                  className="px-3 py-2 rounded-xl border border-red-200 text-red-700 hover:bg-red-50 text-xs font-medium flex items-center gap-1"
+                  className="h-9 px-3 rounded-lg border border-red-200 bg-white text-[#B91C1C] hover:bg-red-50 text-xs font-medium flex items-center gap-1"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   Remove
@@ -172,17 +151,15 @@ export const SignatureCropper: React.FC<SignatureCropperProps> = ({
             </div>
           </div>
 
-          {/* Interactive Cropper */}
           {rawImageSrc && imgObj && (
-            <div className="bg-white border border-[#DFD4B8] rounded-xl p-4 space-y-4">
+            <div className="bg-white border border-[#DDD2B8] rounded-lg p-3.5 space-y-3">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-                {/* Original with visual crop frame */}
-                <div className="space-y-2">
-                  <div className="text-xs font-semibold text-neutral-700">1. Crop Area Adjust Karein</div>
-                  <div className="relative w-full overflow-hidden rounded-lg border border-neutral-300 bg-neutral-100 select-none">
+                <div className="space-y-1.5">
+                  <div className="text-xs font-medium text-[#5C5446]">Crop Selection</div>
+                  <div className="relative w-full overflow-hidden rounded-lg border border-[#DDD2B8] bg-neutral-100 select-none">
                     <img src={rawImageSrc} alt="Raw signature" className="w-full h-auto block" />
                     <div
-                      className="absolute border-2 border-[#9E7320] bg-[#9E7320]/10 pointer-events-none"
+                      className="absolute border-2 border-[#946B1B] bg-[#946B1B]/10 pointer-events-none"
                       style={{
                         left: `${cropX}%`,
                         top: `${cropY}%`,
@@ -194,121 +171,84 @@ export const SignatureCropper: React.FC<SignatureCropperProps> = ({
                   </div>
                 </div>
 
-                {/* Live Cropped & Cleaned Stamp Preview */}
                 <div className="space-y-3">
-                  <div className="text-xs font-semibold text-neutral-700">2. Bill Par Aisa Dikhega (Live Preview)</div>
-                  <div className="rounded-lg border border-dashed border-[#C7B489] bg-white p-4 flex flex-col items-end justify-center min-h-[120px]">
-                    <span className="text-[11px] font-bold text-neutral-800">For M/s. Deep Jewellers</span>
-                    <canvas ref={previewCanvasRef} className="max-h-16 max-w-full my-1 object-contain" />
-                    <span className="text-[11px] text-neutral-600 border-t border-dotted border-neutral-400 pt-0.5">
+                  <div className="text-xs font-medium text-[#5C5446]">Invoice Preview</div>
+                  <div className="rounded-lg border border-dashed border-[#C7B489] bg-white p-3.5 flex flex-col items-end justify-center min-h-[108px]">
+                    <span className="text-xs font-semibold text-[#1A1714]">For M/s. Deep Jewellers</span>
+                    <canvas ref={previewCanvasRef} className="max-h-14 max-w-full my-1 object-contain" />
+                    <span className="text-xs text-[#736A5B] border-t border-dotted border-neutral-400 pt-0.5">
                       Authorised Signatory
                     </span>
                   </div>
 
-                  {/* Sliders */}
                   <div className="grid grid-cols-2 gap-2.5 text-xs">
-                    <label className="space-y-1">
-                      <span className="text-neutral-600 flex justify-between">
-                        <span>Left (X)</span>
-                        <span>{cropX}%</span>
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={Math.max(0, 95 - cropW)}
-                        value={cropX}
-                        onChange={(e) => setCropX(Number(e.target.value))}
-                        className="w-full accent-[#9E7320]"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-neutral-600 flex justify-between">
-                        <span>Top (Y)</span>
-                        <span>{cropY}%</span>
-                      </span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={Math.max(0, 95 - cropH)}
-                        value={cropY}
-                        onChange={(e) => setCropY(Number(e.target.value))}
-                        className="w-full accent-[#9E7320]"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-neutral-600 flex justify-between">
-                        <span>Width</span>
-                        <span>{cropW}%</span>
-                      </span>
-                      <input
-                        type="range"
-                        min={15}
-                        max={100 - cropX}
-                        value={cropW}
-                        onChange={(e) => setCropW(Number(e.target.value))}
-                        className="w-full accent-[#9E7320]"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-neutral-600 flex justify-between">
-                        <span>Height</span>
-                        <span>{cropH}%</span>
-                      </span>
-                      <input
-                        type="range"
-                        min={10}
-                        max={100 - cropY}
-                        value={cropH}
-                        onChange={(e) => setCropH(Number(e.target.value))}
-                        className="w-full accent-[#9E7320]"
-                      />
-                    </label>
+                    {[
+                      { label: 'Left', val: cropX, min: 0, max: Math.max(0, 95 - cropW), set: setCropX },
+                      { label: 'Top', val: cropY, min: 0, max: Math.max(0, 95 - cropH), set: setCropY },
+                      { label: 'Width', val: cropW, min: 15, max: 100 - cropX, set: setCropW },
+                      { label: 'Height', val: cropH, min: 10, max: 100 - cropY, set: setCropH },
+                    ].map((s) => (
+                      <label key={s.label} className="space-y-1">
+                        <span className="text-[#5C5446] flex justify-between">
+                          <span>{s.label}</span>
+                          <span className="tabular-nums">{s.val}%</span>
+                        </span>
+                        <input
+                          type="range"
+                          min={s.min}
+                          max={s.max}
+                          value={s.val}
+                          onChange={(e) => s.set(Number(e.target.value))}
+                          className="w-full accent-[#946B1B]"
+                        />
+                      </label>
+                    ))}
                   </div>
 
-                  <div className="pt-1 border-t border-neutral-100 space-y-2">
-                    <label className="flex items-center gap-2 text-xs font-medium text-neutral-700 cursor-pointer">
+                  <div className="pt-2 border-t border-[#F0E9D8] space-y-2">
+                    <label className="flex items-center gap-2 text-xs font-medium text-[#4B4338] cursor-pointer">
                       <input
                         type="checkbox"
                         checked={cleanPaper}
                         onChange={(e) => setCleanPaper(e.target.checked)}
-                        className="accent-[#9E7320]"
+                        className="accent-[#946B1B]"
                       />
-                      <Sparkles className="w-3.5 h-3.5 text-[#9E7320]" />
-                      White Paper Background Auto-Clean (Transparent Ink)
+                      <Sparkles className="w-3.5 h-3.5 text-[#946B1B]" />
+                      Remove white paper background
                     </label>
                     {cleanPaper && (
-                      <label className="block text-xs text-neutral-600">
-                        Clean Sensitivity ({threshold}):
+                      <label className="block text-xs text-[#5C5446]">
+                        Clean level ({threshold})
                         <input
                           type="range"
                           min={120}
                           max={245}
                           value={threshold}
                           onChange={(e) => setThreshold(Number(e.target.value))}
-                          className="w-full accent-[#9E7320] mt-1"
+                          className="w-full accent-[#946B1B] mt-1"
                         />
                       </label>
                     )}
                   </div>
 
-                  <div className="flex justify-end gap-2 pt-1">
+                  <div className="flex justify-end gap-2">
                     <button
                       type="button"
                       onClick={() => {
                         setRawImageSrc(null);
                         setImgObj(null);
                       }}
-                      className="px-3 py-1.5 rounded-lg border border-neutral-200 text-xs font-medium"
+                      className="h-9 px-3 rounded-lg border border-[#DDD2B8] text-xs font-medium"
                     >
                       Cancel
                     </button>
                     <button
                       type="button"
                       onClick={applyCroppedSignature}
-                      className="px-4 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1.5"
+                      className="h-9 px-4 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-medium flex items-center gap-1.5"
                     >
                       <Check className="w-3.5 h-3.5" />
-                      Apply Cropped Signature
+                      Apply Signature
                     </button>
                   </div>
                 </div>
@@ -316,22 +256,10 @@ export const SignatureCropper: React.FC<SignatureCropperProps> = ({
             </div>
           )}
 
-          {/* Current Saved Signature Preview */}
-          {!rawImageSrc && (
-            <div className="bg-white border border-[#E7DEC8] rounded-xl p-3 flex items-center justify-between gap-4">
-              <div>
-                <div className="text-xs font-semibold text-neutral-700">Saved Digital Signature</div>
-                <div className="text-[11px] text-neutral-500">
-                  {signatureDataUrl
-                    ? 'Active — har naye bill par print hoga.'
-                    : 'Abhi koi signature upload nahi hai — upar button se upload karein.'}
-                </div>
-              </div>
-              {signatureDataUrl && (
-                <div className="border border-dashed border-neutral-300 rounded-lg px-3 py-1.5 bg-white">
-                  <img src={signatureDataUrl} alt="Saved Signature" className="h-12 max-w-[160px] object-contain" />
-                </div>
-              )}
+          {!rawImageSrc && signatureDataUrl && (
+            <div className="bg-white border border-[#E5DCC5] rounded-lg p-3 flex items-center justify-between gap-3">
+              <span className="text-xs font-medium text-[#5C5446]">Saved Signature</span>
+              <img src={signatureDataUrl} alt="Saved Signature" className="h-11 max-w-[150px] object-contain" />
             </div>
           )}
         </div>

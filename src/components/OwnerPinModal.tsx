@@ -13,8 +13,8 @@ interface OwnerPinModalProps {
 
 export const OwnerPinModal: React.FC<OwnerPinModalProps> = ({
   open,
-  title = 'Owner Password / PIN Required',
-  description = 'Settings ya Bill Cancel karne ke liye apna Owner PIN / Password dalein.',
+  title = 'Owner PIN Required',
+  description = 'Enter your Owner PIN to continue.',
   onSuccess,
   onClose,
 }) => {
@@ -33,7 +33,7 @@ export const OwnerPinModal: React.FC<OwnerPinModalProps> = ({
     try {
       const ok = await verifyOwnerPin(pin, shopProfile.ownerPinHash, shopProfile.ownerPinSalt);
       if (!ok) {
-        setError('Galat Owner PIN / Password! Dobara koshish karein.');
+        setError('Incorrect PIN. Please try again.');
         setChecking(false);
         return;
       }
@@ -49,21 +49,21 @@ export const OwnerPinModal: React.FC<OwnerPinModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4 no-print">
-      <div className="bg-white border border-[#E7DEC8] rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+      <div className="bg-white border border-[#E5DCC5] rounded-xl max-w-sm w-full p-5 shadow-2xl space-y-4">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-[#FBF5E6] text-[#9E7320] flex items-center justify-center">
-              <Lock className="w-5 h-5" />
+            <div className="w-9 h-9 rounded-lg bg-[#FAF4E4] text-[#946B1B] flex items-center justify-center shrink-0">
+              <Lock className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-bold text-[#1E1B18] text-base">{title}</h3>
-              <p className="text-xs text-neutral-500 mt-0.5">{description}</p>
+              <h3 className="font-semibold text-[#1A1714] text-sm">{title}</h3>
+              <p className="text-xs text-[#736A5B] mt-0.5">{description}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-neutral-100 text-neutral-500"
+            className="p-1.5 rounded-lg hover:bg-[#F8F5EE] text-[#736A5B]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -71,35 +71,33 @@ export const OwnerPinModal: React.FC<OwnerPinModalProps> = ({
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <label className="block text-xs font-medium text-neutral-600 mb-1">
-              Enter Owner PIN / Password
-            </label>
+            <label className="block text-xs font-medium text-[#5C5446] mb-1">Owner PIN</label>
             <input
               type="password"
               autoFocus
               value={pin}
               onChange={(e) => setPin(e.target.value)}
               placeholder="••••"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-[#DFD4B8] focus:border-[#A67C22] focus:outline-none text-base tracking-widest"
+              className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] focus:border-[#946B1B] focus:outline-none text-sm tracking-widest"
             />
-            {error && <p className="text-xs text-red-600 mt-1.5 font-medium">{error}</p>}
+            {error && <p className="text-xs text-[#B91C1C] mt-1.5 font-medium">{error}</p>}
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-1">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-neutral-200 text-sm font-medium text-neutral-700 hover:bg-neutral-50"
+              className="h-9 px-3.5 rounded-lg border border-[#DDD2B8] text-xs font-medium text-[#5C5446] hover:bg-[#F8F5EE]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={checking || !pin}
-              className="px-4 py-2 rounded-xl bg-[#9E7320] hover:bg-[#825D15] disabled:opacity-50 text-white text-sm font-semibold flex items-center gap-1.5"
+              className="h-9 px-4 rounded-lg bg-[#946B1B] hover:bg-[#7A5712] disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5"
             >
               <ShieldCheck className="w-4 h-4" />
-              {checking ? 'Checking...' : 'Unlock'}
+              {checking ? 'Verifying...' : 'Unlock'}
             </button>
           </div>
         </form>

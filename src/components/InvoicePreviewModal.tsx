@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { MessageCircle, Printer, X } from 'lucide-react';
+import { Download, Loader2, MessageCircle, Printer, X } from 'lucide-react';
 import type { AppLang, BillRecord, PaperSize, PrintTheme } from '@/types/models';
-import { formatMg, formatRupees } from '@/lib/calc';
 import { buildStandaloneInvoiceHtml } from '@/lib/invoiceHtml';
-import { openExternalLink } from '@/lib/platform';
+import { generateInvoicePdfBytes, sanitizeBillFileName } from '@/lib/pdfGenerator';
+import { hasAndroidBridge, saveBinaryToDownloads, sharePdfViaWhatsApp } from '@/lib/platform';
 import { useAppStore } from '@/store/useAppStore';
 import shopLogoUrl from '@/assets/deep-jewellers-logo.png';
 
@@ -13,7 +13,6 @@ interface InvoicePreviewModalProps {
   onClose: () => void;
 }
 
-// Cache logo as data URL once so srcDoc iframe & print NEVER depend on relative paths
 let cachedLogoDataUrl: string | null = null;
 
 async function getLogoDataUrl(): Promise<string> {
@@ -34,20 +33,17 @@ async function getLogoDataUrl(): Promise<string> {
   }
 }
 
-function formatDisplayDate(isoDate: string): string {
-  const parts = isoDate.split('-');
-  if (parts.length !== 3) return isoDate;
-  return `${parts[2]}/${parts[1]}/${parts[0]}`;
-}
-
 export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({ bill, onClose }) => {
   const shopProfile = useAppStore((s) => s.shopProfile);
+  const notify = useAppStore((s) => s.notify);
+
   const [paperSize, setPaperSize] = useState<PaperSize>(shopProfile.defaultPaperSize || 'a4');
   const [theme, setTheme] = useState<PrintTheme>(shopProfile.defaultPrintTheme || 'gold');
   const [lang, setLang] = useState<AppLang>(shopProfile.defaultInvoiceLang || 'bilingual');
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [logoSrc, setLogoSrc] = useState<string>(cachedLogoDataUrl || '');
   const [stageWidth, setStageWidth] = useState<number>(820);
+  const [busyAction, setBusyAction] = useState<'pdf' | 'whatsapp' | null>(null);
 
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -79,12 +75,9 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({ bill, 
       .catch(() => setQrDataUrl(''));
   }, [bill]);
 
-  // Measure preview stage width so paper scales smoothly on mobile / narrow laptops
   useEffect(() => {
     const updateWidth = () => {
-      if (stageRef.current) {
-        setStageWidth(stageRef.current.clientWidth);
-      }
+      if (stageRef.current) setStageWidth(stageRef.current.clientWidth);
     };
     updateWidth();
     window.addEventListener('resize', updateWidth);
@@ -106,13 +99,64 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({ bill, 
   }, [bill, paperSize, theme, lang, logoSrc, qrDataUrl, shopProfile.showWatermark, shopProfile.showCopyTag]);
 
   const handlePrint = useCallback(() => {
+    if (!bill) return;
+    // Android WebView ignores window.print(); use native Android PrintManager bridge!
+    if (hasAndroidBridge() && window.AndroidBridge?.printHtml) {
+      window.AndroidBridge.printHtml(invoiceHtml, sanitizeBillFileName(bill.billNo));
+      return;
+    }
     const frame = iframeRef.current;
     if (!frame || !frame.contentWindow) return;
     frame.contentWindow.focus();
     frame.contentWindow.print();
-  }, []);
+  }, [bill, invoiceHtml]);
 
-  // Intercept Ctrl+P while preview modal is open so it prints ONLY the clean invoice iframe!
+  const handleSavePdf = async () => {
+    if (!bill || busyAction) return;
+    setBusyAction('pdf');
+    try {
+      const pdfBytes = await generateInvoicePdfBytes(invoiceHtml, paperSize);
+      const fileName = sanitizeBillFileName(bill.billNo);
+      const res = await saveBinaryToDownloads(fileName, pdfBytes, 'application/pdf', true);
+      notify(`PDF saved: ${res.location}`, 'success');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'PDF generation failed', 'error');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleWhatsAppPdf = async () => {
+    if (!bill || busyAction) return;
+    setBusyAction('whatsapp');
+    try {
+      const shop = bill.snapshot.shop;
+      const isEstimate = bill.billType === 'estimate';
+      const pdfBytes = await generateInvoicePdfBytes(invoiceHtml, paperSize);
+      const fileName = sanitizeBillFileName(bill.billNo);
+
+      // Clean, warm, short greeting ONLY (no ugly amount/item text dump!)
+      const greeting = `नमस्ते ${bill.customerName} जी 🙏\n${shop.shopName} की ओर से आपका ${
+        isEstimate ? 'अनुमान पत्र (Estimate)' : 'बिल (Invoice)'
+      } (${bill.billNo}) संलग्न है।\nधन्यवाद!`;
+
+      const result = await sharePdfViaWhatsApp({
+        pdfBytes,
+        fileName,
+        phone: bill.customerPhone,
+        greeting,
+      });
+
+      if (result.mode === 'windows_saved' || result.mode === 'web_fallback') {
+        notify(`PDF saved in Downloads/DeepJewellers (${fileName}) — attach it in WhatsApp.`, 'success');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'WhatsApp PDF share failed', 'error');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   useEffect(() => {
     if (!bill) return;
     const onKey = (e: KeyboardEvent) => {
@@ -129,109 +173,113 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({ bill, 
 
   if (!bill) return null;
 
-  const shop = bill.snapshot.shop;
-  const isEstimate = bill.billType === 'estimate';
-
-  // Exact 96-DPI physical sheet dimensions for 100% WYSIWYG screen preview
-  // A4: 210mm x 297mm -> ~794px x 1123px | A5: 148mm x 210mm -> ~559px x 794px
   const nativeW = paperSize === 'a5' ? 559 : 794;
   const nativeH = paperSize === 'a5' ? 794 : 1123;
-  const availableW = Math.max(280, stageWidth - 16);
+  const availableW = Math.max(280, stageWidth - 12);
   const scale = Math.min(1, availableW / nativeW);
   const scaledW = Math.round(nativeW * scale);
   const scaledH = Math.round(nativeH * scale);
 
-  const handleWhatsAppShare = async () => {
-    const cleanPhone = bill.customerPhone.replace(/\D/g, '');
-    const waPhone = cleanPhone.length === 10 ? `91${cleanPhone}` : cleanPhone;
-    const itemsText = bill.items
-      .map(
-        (i, idx) =>
-          `${idx + 1}. ${i.description} (${
-            i.rateUnit === 'pcs' ? `${i.pcsCount} Pcs` : `${formatMg(i.netMg)} gm`
-          }) - ${formatRupees(i.lineTotalPaise)}`
-      )
-      .join('\n');
-    const msg = [
-      `🙏 नमस्ते ${bill.customerName} जी,`,
-      `*${shop.shopName}* से आपका ${isEstimate ? 'Estimate' : 'Tax Invoice'} विवरण:`,
-      `• Bill No: *${bill.billNo}* (${formatDisplayDate(bill.billDate)})`,
-      itemsText,
-      bill.oldGoldTotalPaise > 0 ? `• Old Gold Exchange: −${formatRupees(bill.oldGoldTotalPaise)}` : '',
-      `• *Total Amount: ${formatRupees(bill.netPayablePaise)}*`,
-      bill.balancePaise > 0
-        ? `• Paid: ${formatRupees(bill.paidPaise)} | Balance Udhaar: ${formatRupees(bill.balancePaise)}`
-        : `• Status: Paid ✓`,
-      shop.upiId ? `• UPI Pay: ${shop.upiId}` : '',
-      `धन्यवाद! — ${shop.shopName}${shop.phone ? ` (${shop.phone})` : ''}`,
-    ]
-      .filter(Boolean)
-      .join('\n');
-
-    const url = waPhone
-      ? `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`
-      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
-    await openExternalLink(url);
-  };
-
   return (
-    <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-[2px] overflow-y-auto flex flex-col items-center p-2 sm:p-4 no-print">
-      {/* Action Toolbar */}
-      <div className="w-full max-w-4xl bg-white border border-[#E7DEC8] rounded-2xl p-3 mb-3 shadow-xl flex flex-wrap items-center justify-between gap-2.5 sticky top-0 z-10">
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          {/* Paper Size: A4 Full FIRST */}
-          <div className="flex rounded-lg border border-[#E7DEC8] p-0.5 bg-[#FAF8F4]">
+    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[2px] overflow-y-auto flex flex-col items-center p-2 sm:p-4 no-print">
+      {/* Compact Responsive Action Bar */}
+      <div className="w-full max-w-4xl bg-white border border-[#E5DCC5] rounded-xl p-2.5 sm:p-3 mb-3 shadow-xl space-y-2.5 sticky top-0 z-10">
+        {/* Row 1: Primary Actions + Close */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-sm font-semibold text-[#1A1714] truncate">
+            {bill.billNo} <span className="text-[#736A5B] font-normal">• {bill.customerName}</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={handleWhatsAppPdf}
+              className="h-9 px-3 rounded-lg bg-[#15803D] hover:bg-[#166534] disabled:opacity-60 text-white text-xs font-medium flex items-center gap-1.5"
+            >
+              {busyAction === 'whatsapp' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <MessageCircle className="w-3.5 h-3.5" />}
+              WhatsApp PDF
+            </button>
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={handleSavePdf}
+              className="h-9 px-3 rounded-lg border border-[#DDD2B8] bg-white hover:bg-[#FAF6EC] disabled:opacity-60 text-[#2A241C] text-xs font-medium flex items-center gap-1.5"
+            >
+              {busyAction === 'pdf' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+              Save PDF
+            </button>
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="h-9 px-3.5 rounded-lg bg-[#946B1B] hover:bg-[#7A5712] text-white text-xs font-medium flex items-center gap-1.5"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              Print
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-9 w-9 rounded-lg border border-[#E5DCC5] hover:bg-[#F8F5EE] text-[#5C5446] flex items-center justify-center"
+              title="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Row 2: Format / Theme / Language Pills */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#F0E9D8] text-xs">
+          <div className="flex rounded-lg border border-[#E5DCC5] p-0.5 bg-[#F8F5EE]">
             {(['a4', 'a5', 'a4_2up'] as PaperSize[]).map((ps) => (
               <button
                 key={ps}
                 type="button"
                 onClick={() => setPaperSize(ps)}
-                className={`px-2.5 py-1 rounded-md font-semibold transition ${
-                  paperSize === ps ? 'bg-[#9E7320] text-white' : 'text-neutral-600 hover:text-neutral-900'
+                className={`px-2.5 py-1 rounded-md font-medium transition ${
+                  paperSize === ps ? 'bg-[#946B1B] text-white' : 'text-[#5C5446] hover:text-[#1A1714]'
                 }`}
               >
-                {ps === 'a4' ? 'A4 Full' : ps === 'a5' ? 'A5' : '2-on-A4'}
+                {ps === 'a4' ? 'A4' : ps === 'a5' ? 'A5' : '2-on-A4'}
               </button>
             ))}
           </div>
 
-          {/* Printer Color Mode */}
-          <div className="flex rounded-lg border border-[#E7DEC8] p-0.5 bg-[#FAF8F4]">
+          <div className="flex rounded-lg border border-[#E5DCC5] p-0.5 bg-[#F8F5EE]">
             <button
               type="button"
               onClick={() => setTheme('gold')}
-              className={`px-2.5 py-1 rounded-md font-semibold ${
-                theme === 'gold' ? 'bg-[#9E7320] text-white' : 'text-neutral-600'
+              className={`px-2.5 py-1 rounded-md font-medium ${
+                theme === 'gold' ? 'bg-[#946B1B] text-white' : 'text-[#5C5446]'
               }`}
             >
-              Color Gold
+              Gold
             </button>
             <button
               type="button"
               onClick={() => setTheme('bw')}
-              className={`px-2.5 py-1 rounded-md font-semibold ${
-                theme === 'bw' ? 'bg-neutral-900 text-white' : 'text-neutral-600'
+              className={`px-2.5 py-1 rounded-md font-medium ${
+                theme === 'bw' ? 'bg-[#1A1714] text-white' : 'text-[#5C5446]'
               }`}
             >
-              B&amp;W Laser
+              B&amp;W
             </button>
           </div>
 
-          {/* 3 Language Modes */}
-          <div className="flex rounded-lg border border-[#E7DEC8] p-0.5 bg-[#FAF8F4]">
+          <div className="flex rounded-lg border border-[#E5DCC5] p-0.5 bg-[#F8F5EE]">
             {(
               [
-                { id: 'en', label: 'English' },
+                { id: 'en', label: 'EN' },
                 { id: 'hi', label: 'हिन्दी' },
-                { id: 'bilingual', label: 'Both (हिं+Eng)' },
+                { id: 'bilingual', label: 'EN + हिं' },
               ] as { id: AppLang; label: string }[]
             ).map((opt) => (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => setLang(opt.id)}
-                className={`px-2.5 py-1 rounded-md font-semibold transition ${
-                  lang === opt.id ? 'bg-[#9E7320] text-white' : 'text-neutral-600 hover:text-neutral-900'
+                className={`px-2.5 py-1 rounded-md font-medium transition ${
+                  lang === opt.id ? 'bg-[#946B1B] text-white' : 'text-[#5C5446] hover:text-[#1A1714]'
                 }`}
               >
                 {opt.label}
@@ -239,36 +287,9 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({ bill, 
             ))}
           </div>
         </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleWhatsAppShare}
-            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center gap-1.5"
-          >
-            <MessageCircle className="w-4 h-4" />
-            WhatsApp
-          </button>
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="px-4 py-2 rounded-xl bg-[#9E7320] hover:bg-[#825D15] text-white text-xs font-semibold flex items-center gap-1.5"
-          >
-            <Printer className="w-4 h-4" />
-            Print / Save PDF
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-xl border border-neutral-200 hover:bg-neutral-100 text-neutral-600"
-            title="Close (Esc)"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
       </div>
 
-      {/* Exact WYSIWYG Paper Preview Stage */}
+      {/* Exact WYSIWYG Paper Preview */}
       <div ref={stageRef} className="w-full max-w-4xl flex flex-col items-center pb-6">
         <div
           className="bg-white shadow-2xl rounded-sm overflow-hidden border border-neutral-300"
@@ -287,9 +308,6 @@ export const InvoicePreviewModal: React.FC<InvoicePreviewModalProps> = ({ bill, 
             }}
           />
         </div>
-        <p className="text-[11px] text-neutral-200 mt-2.5 text-center">
-          Exact 1-Page Print Layout ({paperSize === 'a4' ? 'A4 Portrait • 210×297 mm' : paperSize === 'a5' ? 'A5 Portrait • 148×210 mm' : '2-on-A4 Original + Duplicate • 210×297 mm'}) — Print dialog me Margins: Default &amp; Background Graphics: ON rakhein.
-        </p>
       </div>
     </div>
   );

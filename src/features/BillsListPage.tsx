@@ -10,12 +10,14 @@ import {
 } from 'lucide-react';
 import type { BillRecord } from '@/types/models';
 import { formatRupees, rupeesToPaise } from '@/lib/calc';
+import { UI_COPY } from '@/lib/i18n';
 import { OwnerPinModal } from '@/components/OwnerPinModal';
 import { useAppStore } from '@/store/useAppStore';
 
 type BillFilter = 'all' | 'invoice' | 'estimate' | 'udhaar' | 'cancelled';
 
 export const BillsListPage: React.FC = () => {
+  const uiLang = useAppStore((s) => s.uiLang);
   const bills = useAppStore((s) => s.bills);
   const shopProfile = useAppStore((s) => s.shopProfile);
   const settingsUnlockedUntil = useAppStore((s) => s.settingsUnlockedUntil);
@@ -26,15 +28,15 @@ export const BillsListPage: React.FC = () => {
   const verifyBillHashChain = useAppStore((s) => s.verifyBillHashChain);
   const notify = useAppStore((s) => s.notify);
 
+  const t = UI_COPY[uiLang];
+
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<BillFilter>('all');
 
-  // Cancel modal state
   const [cancelTarget, setCancelTarget] = useState<BillRecord | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [pinGateAction, setPinGateAction] = useState<(() => void) | null>(null);
 
-  // Payment receive modal state
   const [payTarget, setPayTarget] = useState<BillRecord | null>(null);
   const [payAmountRs, setPayAmountRs] = useState('');
   const [payMode, setPayMode] = useState<'cash' | 'upi' | 'bank' | 'card'>('cash');
@@ -71,8 +73,8 @@ export const BillsListPage: React.FC = () => {
 
   const confirmCancel = async () => {
     if (!cancelTarget) return;
-    await cancelBill(cancelTarget.id, cancelReason || 'Cancelled by owner');
-    notify(`Bill ${cancelTarget.billNo} cancelled (record safely preserved in audit log).`, 'info');
+    await cancelBill(cancelTarget.id, cancelReason || 'Cancelled');
+    notify(`${cancelTarget.billNo} cancelled.`, 'info');
     setCancelTarget(null);
   };
 
@@ -95,64 +97,64 @@ export const BillsListPage: React.FC = () => {
       mode: payMode,
       amountPaise: amt,
       reference: payRef,
-      notes: `Udhaar payment for ${payTarget.billNo}`,
+      notes: `Payment for ${payTarget.billNo}`,
     });
-    notify(`${formatRupees(amt, false)} jama ho gaya (${payTarget.customerName})!`, 'success');
+    notify(`Recorded ${formatRupees(amt, false)} for ${payTarget.customerName}.`, 'success');
     setPayTarget(null);
   };
 
   const handleVerifyIntegrity = async () => {
     const res = await verifyBillHashChain();
     if (res.valid) {
-      notify(`Tamper Check Passed ✓ (${res.checked} bills verified via SHA-256 hash chain)`, 'success');
+      notify(`All ${res.checked} invoices verified.`, 'success');
     } else {
-      notify(`Warning: Hash mismatch in ${res.brokenBillNos.join(', ')}`, 'error');
+      notify(`Mismatch detected: ${res.brokenBillNos.join(', ')}`, 'error');
     }
   };
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4 space-y-3">
+      <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 shadow-[0_1px_2px_rgba(26,23,20,0.04)] space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-bold text-base text-[#1E1B18]">Sabhi Bills (All Invoices &amp; Estimates)</h2>
+          <h1 className="text-lg font-semibold tracking-tight text-[#1A1714]">{t.bills.title}</h1>
           <button
             type="button"
             onClick={handleVerifyIntegrity}
-            className="px-3 py-1.5 rounded-xl border border-[#DFD4B8] hover:bg-[#FAF8F4] text-xs font-semibold text-emerald-800 flex items-center gap-1.5"
+            className="h-8 px-3 rounded-lg border border-[#DDD2B8] hover:bg-[#FAF4E4] text-xs font-medium text-[#15803D] flex items-center gap-1.5"
           >
-            <ShieldCheck className="w-4 h-4" />
-            Verify Bill Integrity
+            <ShieldCheck className="w-3.5 h-3.5" />
+            {t.bills.verifyIntegrity}
           </button>
         </div>
 
         <div className="flex flex-col sm:flex-row gap-2.5">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#736A5B] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Customer naam, mobile, bill no. ya date (2026-12) search karein..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#DFD4B8] text-sm focus:border-[#9E7320] focus:outline-none"
+              placeholder={t.bills.searchPlaceholder}
+              className="w-full h-10 pl-9 pr-3 rounded-lg border border-[#DDD2B8] text-sm focus:border-[#946B1B] focus:outline-none"
             />
           </div>
 
-          <div className="flex flex-wrap gap-1 bg-[#FAF8F4] p-1 rounded-xl border border-[#E7DEC8]">
+          <div className="flex overflow-x-auto gap-1 bg-[#F8F5EE] p-1 rounded-lg border border-[#E5DCC5]">
             {(
               [
-                { id: 'all', label: 'All' },
-                { id: 'invoice', label: 'Tax Invoices' },
-                { id: 'estimate', label: 'Estimates' },
-                { id: 'udhaar', label: 'Udhaar' },
-                { id: 'cancelled', label: 'Cancelled' },
+                { id: 'all', label: t.bills.tabAll },
+                { id: 'invoice', label: t.bills.tabInvoices },
+                { id: 'estimate', label: t.bills.tabEstimates },
+                { id: 'udhaar', label: t.bills.tabDue },
+                { id: 'cancelled', label: t.bills.tabCancelled },
               ] as { id: BillFilter; label: string }[]
             ).map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setFilter(tab.id)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
-                  filter === tab.id ? 'bg-[#9E7320] text-white' : 'text-neutral-600 hover:text-neutral-900'
+                className={`px-2.5 py-1.5 rounded-md text-xs font-medium whitespace-nowrap ${
+                  filter === tab.id ? 'bg-[#946B1B] text-white' : 'text-[#5C5446] hover:text-[#1A1714]'
                 }`}
               >
                 {tab.label}
@@ -162,55 +164,54 @@ export const BillsListPage: React.FC = () => {
         </div>
       </div>
 
-      {/* List */}
-      <div className="bg-white border border-[#E7DEC8] rounded-2xl overflow-hidden">
+      <div className="bg-white border border-[#E5DCC5] rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(26,23,20,0.04)]">
         {filtered.length === 0 ? (
-          <div className="p-8 text-center text-sm text-neutral-500">Koi bill match nahi hua.</div>
+          <div className="p-8 text-center text-sm text-[#736A5B]">{t.bills.noMatches}</div>
         ) : (
-          <div className="divide-y divide-[#F3EDE0]">
+          <div className="divide-y divide-[#F2ECE0]">
             {filtered.map((b) => (
               <div
                 key={b.id}
-                className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#FAF8F4]/70 transition"
+                className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#FAF6EC]/50 transition"
               >
-                <div className="space-y-1 min-w-0">
+                <div className="space-y-0.5 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-bold text-sm text-[#1E1B18]">{b.customerName}</span>
-                    <span className="text-xs font-mono px-2 py-0.5 rounded bg-[#FAF8F4] border border-[#E7DEC8] text-[#6E4F12]">
+                    <span className="font-semibold text-sm text-[#1A1714]">{b.customerName}</span>
+                    <span className="text-xs font-mono px-2 py-0.5 rounded bg-[#F8F5EE] border border-[#E5DCC5] text-[#5C410D]">
                       {b.billNo}
                     </span>
                     {b.billType === 'estimate' && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">
-                        ESTIMATE
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-[#FAF4E4] text-[#6B4E12] font-medium">
+                        Estimate
                       </span>
                     )}
                     {b.status === 'cancelled' && (
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-red-100 text-red-700 font-bold">
-                        CANCELLED
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-red-50 text-[#B91C1C] font-medium">
+                        Cancelled
                       </span>
                     )}
                   </div>
-                  <div className="text-xs text-neutral-500">
-                    {b.billDate} {b.customerPhone ? `• ${b.customerPhone}` : ''} •{' '}
-                    {b.items.map((i) => i.description).join(', ')}
+                  <div className="text-xs text-[#736A5B]">
+                    {b.billDate}
+                    {b.customerPhone ? ` • ${b.customerPhone}` : ''} • {b.items.map((i) => i.description).join(', ')}
                   </div>
                   {b.status === 'cancelled' && b.cancelReason && (
-                    <div className="text-xs text-red-600">Reason: {b.cancelReason}</div>
+                    <div className="text-xs text-[#B91C1C]">{b.cancelReason}</div>
                   )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                  <div className="text-right mr-2">
-                    <div className="font-bold text-base tabular-nums text-[#1E1B18]">
+                  <div className="text-right mr-1">
+                    <div className="font-semibold text-base tabular-nums text-[#1A1714]">
                       {formatRupees(b.netPayablePaise, false)}
                     </div>
                     {b.status === 'final' && b.balancePaise > 0 ? (
-                      <div className="text-xs font-semibold text-red-600">
-                        Udhaar: {formatRupees(b.balancePaise, false)}
+                      <div className="text-xs font-medium text-[#B91C1C]">
+                        {t.common.due}: {formatRupees(b.balancePaise, false)}
                       </div>
                     ) : b.status === 'final' && b.billType !== 'estimate' ? (
-                      <div className="text-[11px] font-medium text-emerald-700 flex items-center justify-end gap-1">
-                        <CheckCircle2 className="w-3 h-3" /> Paid
+                      <div className="text-xs text-[#15803D] flex items-center justify-end gap-1">
+                        <CheckCircle2 className="w-3 h-3" /> {t.common.paid}
                       </div>
                     ) : null}
                   </div>
@@ -218,20 +219,20 @@ export const BillsListPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setPreviewBillId(b.id)}
-                    className="px-3 py-1.5 rounded-xl bg-[#9E7320] hover:bg-[#825D15] text-white text-xs font-semibold flex items-center gap-1"
+                    className="h-9 px-3 rounded-lg bg-[#946B1B] hover:bg-[#7A5712] text-white text-xs font-medium flex items-center gap-1.5"
                   >
                     <Printer className="w-3.5 h-3.5" />
-                    PDF / Print
+                    PDF
                   </button>
 
                   {b.status === 'final' && b.balancePaise > 0 && (
                     <button
                       type="button"
                       onClick={() => openReceivePay(b)}
-                      className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1"
+                      className="h-9 px-3 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-medium flex items-center gap-1"
                     >
                       <IndianRupee className="w-3.5 h-3.5" />
-                      Jama
+                      {t.bills.receivePayment}
                     </button>
                   )}
 
@@ -240,12 +241,12 @@ export const BillsListPage: React.FC = () => {
                       type="button"
                       onClick={async () => {
                         const inv = await convertEstimateToInvoice(b.id);
-                        if (inv) notify(`Pakka Tax Invoice ${inv.billNo} ban gaya!`, 'success');
+                        if (inv) notify(`Created invoice ${inv.billNo}.`, 'success');
                       }}
-                      className="px-3 py-1.5 rounded-xl border border-[#DFD4B8] bg-[#FBF5E6] hover:bg-[#F3E5C2] text-[#6E4F12] text-xs font-semibold flex items-center gap-1"
+                      className="h-9 px-3 rounded-lg border border-[#DDD2B8] bg-[#FAF4E4] hover:bg-[#F3E5C2] text-[#5C410D] text-xs font-medium flex items-center gap-1"
                     >
                       <ArrowRightCircle className="w-3.5 h-3.5" />
-                      Pakka Bill
+                      {t.bills.convertInvoice}
                     </button>
                   )}
 
@@ -253,8 +254,8 @@ export const BillsListPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => requestCancel(b)}
-                      className="p-1.5 rounded-xl border border-red-200 hover:bg-red-50 text-red-600"
-                      title="Cancel Bill"
+                      className="h-9 w-9 rounded-lg border border-red-200 hover:bg-red-50 text-[#B91C1C] flex items-center justify-center"
+                      title={t.bills.cancelBill}
                     >
                       <Ban className="w-4 h-4" />
                     </button>
@@ -269,32 +270,32 @@ export const BillsListPage: React.FC = () => {
       {/* Cancel Confirmation Modal */}
       {cancelTarget && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 no-print">
-          <div className="bg-white rounded-2xl border border-[#E7DEC8] max-w-sm w-full p-5 space-y-4 shadow-2xl">
-            <h3 className="font-bold text-base text-red-700">Bill Cancel Karein: {cancelTarget.billNo}</h3>
-            <p className="text-xs text-neutral-600">
-              GST rules ke hisab se finalized bill delete nahi hota — <strong>CANCELLED</strong> mark hokar record me surakshit rehta hai.
-            </p>
+          <div className="bg-white rounded-xl border border-[#E5DCC5] max-w-sm w-full p-5 space-y-4 shadow-2xl">
+            <h3 className="font-semibold text-base text-[#B91C1C]">
+              {t.bills.cancelBill}: {cancelTarget.billNo}
+            </h3>
+            <p className="text-xs text-[#5C5446]">{t.bills.cancelDesc}</p>
             <input
               type="text"
               value={cancelReason}
               onChange={(e) => setCancelReason(e.target.value)}
-              placeholder="Cancel ka karan (e.g. Wrong weight / Return)"
-              className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
+              placeholder={t.bills.cancelReasonPlaceholder}
+              className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
             />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setCancelTarget(null)}
-                className="px-3.5 py-2 rounded-xl border text-xs font-semibold"
+                className="h-9 px-3.5 rounded-lg border border-[#DDD2B8] text-xs font-medium"
               >
-                Wapas Jayein
+                {t.common.close}
               </button>
               <button
                 type="button"
                 onClick={confirmCancel}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold"
+                className="h-9 px-4 rounded-lg bg-[#B91C1C] hover:bg-[#991B1B] text-white text-xs font-medium"
               >
-                Confirm Cancel
+                {t.bills.confirmCancel}
               </button>
             </div>
           </div>
@@ -306,48 +307,48 @@ export const BillsListPage: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 no-print">
           <form
             onSubmit={confirmReceivePay}
-            className="bg-white rounded-2xl border border-[#E7DEC8] max-w-sm w-full p-5 space-y-3.5 shadow-2xl"
+            className="bg-white rounded-xl border border-[#E5DCC5] max-w-sm w-full p-5 space-y-3.5 shadow-2xl"
           >
-            <h3 className="font-bold text-base text-[#1E1B18]">
-              Udhaar Paisa Jama ({payTarget.customerName})
+            <h3 className="font-semibold text-base text-[#1A1714]">
+              {t.bills.receivePayment} — {payTarget.customerName}
             </h3>
-            <p className="text-xs text-neutral-600">
-              Bill <strong>{payTarget.billNo}</strong> • Pending:{' '}
-              <strong className="text-red-600">{formatRupees(payTarget.balancePaise)}</strong>
+            <p className="text-xs text-[#5C5446]">
+              {payTarget.billNo} • {t.common.due}:{' '}
+              <strong className="text-[#B91C1C]">{formatRupees(payTarget.balancePaise)}</strong>
             </p>
             <div>
-              <label className="block text-xs font-medium text-neutral-600 mb-1">Amount Received (₹)</label>
+              <label className="block text-xs font-medium text-[#5C5446] mb-1">Amount (₹)</label>
               <input
                 type="number"
                 step="0.01"
                 required
                 value={payAmountRs}
                 onChange={(e) => setPayAmountRs(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-base font-bold tabular-nums"
+                className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm font-semibold tabular-nums"
               />
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-xs font-medium text-neutral-600 mb-1">Mode</label>
+                <label className="block text-xs font-medium text-[#5C5446] mb-1">Mode</label>
                 <select
                   value={payMode}
                   onChange={(e) => setPayMode(e.target.value as 'cash' | 'upi' | 'bank' | 'card')}
-                  className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
+                  className="w-full h-10 px-2.5 rounded-lg border border-[#DDD2B8] bg-white text-sm"
                 >
                   <option value="cash">Cash</option>
                   <option value="upi">UPI</option>
-                  <option value="bank">Bank Transfer</option>
+                  <option value="bank">Bank</option>
                   <option value="card">Card</option>
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-neutral-600 mb-1">Ref / Note</label>
+                <label className="block text-xs font-medium text-[#5C5446] mb-1">Reference</label>
                 <input
                   type="text"
                   value={payRef}
                   onChange={(e) => setPayRef(e.target.value)}
-                  placeholder="Optional"
-                  className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
+                  placeholder={t.common.optional}
+                  className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
                 />
               </div>
             </div>
@@ -355,15 +356,15 @@ export const BillsListPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setPayTarget(null)}
-                className="px-3.5 py-2 rounded-xl border text-xs font-semibold"
+                className="h-9 px-3.5 rounded-lg border border-[#DDD2B8] text-xs font-medium"
               >
-                Cancel
+                {t.common.cancel}
               </button>
               <button
                 type="submit"
-                className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
+                className="h-9 px-4 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-medium"
               >
-                Save Payment
+                {t.common.save}
               </button>
             </div>
           </form>
@@ -373,7 +374,7 @@ export const BillsListPage: React.FC = () => {
       <OwnerPinModal
         open={Boolean(pinGateAction)}
         title="Owner PIN Required"
-        description="Finalized bill cancel karne ke liye Owner PIN dalein."
+        description="Enter PIN to cancel a finalized invoice."
         onClose={() => setPinGateAction(null)}
         onSuccess={() => {
           const fn = pinGateAction;

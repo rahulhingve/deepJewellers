@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import type {
   BillRecord,
   Customer,
@@ -8,7 +8,6 @@ import type {
   ShopProfile,
   SyncOutboxItem,
 } from '@/types/models';
-import { decryptBackupPayload, encryptBackupPayload } from '@/lib/crypto';
 import type { PersistedDatabase } from '@/lib/db/storage';
 
 const SUPABASE_URL = typeof __SUPABASE_URL__ !== 'undefined' ? __SUPABASE_URL__ : '';
@@ -16,6 +15,7 @@ const SUPABASE_PUBLISHABLE_KEY =
   typeof __SUPABASE_PUBLISHABLE_KEY__ !== 'undefined' ? __SUPABASE_PUBLISHABLE_KEY__ : '';
 
 let client: SupabaseClient | null = null;
+let realtimeChannel: RealtimeChannel | null = null;
 
 export function isCloudConfigured(): boolean {
   return Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
@@ -36,29 +36,16 @@ export function getSupabaseClient(): SupabaseClient | null {
 
 export async function signInCloud(email: string, password: string): Promise<{ userId: string; email: string }> {
   const sb = getSupabaseClient();
-  if (!sb) throw new Error('Supabase URL / Publishable Key configure nahi hai.');
+  if (!sb) throw new Error('Cloud sync is not configured in this build.');
   const { data, error } = await sb.auth.signInWithPassword({ email: email.trim(), password });
   if (error || !data.user) {
-    throw new Error(error?.message || 'Cloud login failed.');
+    throw new Error(error?.message || 'Sign in failed. Check email and password.');
   }
   return { userId: data.user.id, email: data.user.email || email.trim() };
 }
 
-export async function signUpCloud(email: string, password: string): Promise<{ userId: string; email: string; needsConfirm: boolean }> {
-  const sb = getSupabaseClient();
-  if (!sb) throw new Error('Supabase URL / Publishable Key configure nahi hai.');
-  const { data, error } = await sb.auth.signUp({ email: email.trim(), password });
-  if (error || !data.user) {
-    throw new Error(error?.message || 'Cloud account creation failed.');
-  }
-  return {
-    userId: data.user.id,
-    email: data.user.email || email.trim(),
-    needsConfirm: !data.session,
-  };
-}
-
 export async function signOutCloud(): Promise<void> {
+  stopRealtimeSync();
   const sb = getSupabaseClient();
   if (sb) await sb.auth.signOut();
 }
@@ -88,10 +75,22 @@ function tableNameForEntity(entityType: SyncOutboxItem['entityType']): string {
   }
 }
 
+function formatSupabaseError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : typeof err === 'object' && err && 'message' in err ? String((err as { message: unknown }).message) : String(err);
+  if (msg.includes('permission denied') || msg.includes('42501')) {
+    return 'Database permission denied (42501). Run the latest supabase/schema.sql in Supabase SQL Editor.';
+  }
+  if (msg.includes('Could not find the table') || msg.includes('does not exist')) {
+    return 'Cloud tables missing. Run supabase/schema.sql once in Supabase SQL Editor.';
+  }
+  return msg;
+}
+
 export interface TwoWaySyncResult {
   pushedCount: number;
   pulledCount: number;
   remainingOutbox: SyncOutboxItem[];
+  lastError: string | null;
   merged: {
     shopProfile?: ShopProfile;
     dailyRates?: DailyRates;
@@ -104,24 +103,56 @@ export interface TwoWaySyncResult {
 }
 
 /**
- * Performs 2-Way Offline-First Sync (Windows Laptop <-> Supabase <-> Android Phone).
- * Push is idempotent by UUID; Pull merges newer rows by `updated_at`.
+ * Reliable 2-Way Cloud Sync (Windows Laptop <-> Supabase <-> Android Phone).
+ * - When `fullPush` is true (first login or manual full sync), ensures ALL existing local records
+ *   are pushed so no pre-login bills are ever left behind!
+ * - Pulls ALL remote updates cleanly and merges by UUID + latest `updatedAt` (zero conflicts).
+ * - Reports exact errors clearly (never hides permission/table failures).
  */
-export async function runTwoWaySync(db: PersistedDatabase): Promise<TwoWaySyncResult> {
+export async function runTwoWaySync(
+  db: PersistedDatabase,
+  options: { fullPush?: boolean; fullPull?: boolean } = {}
+): Promise<TwoWaySyncResult> {
   const sb = getSupabaseClient();
-  if (!sb) throw new Error('Cloud config available nahi hai.');
+  if (!sb) throw new Error('Cloud backend not configured.');
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    throw new Error('Internet offline hai.');
+    throw new Error('Offline — waiting for internet.');
   }
 
   const user = await getActiveCloudUser();
-  if (!user) throw new Error('Cloud sync ke liye Settings me Supabase login karein.');
+  if (!user) throw new Error('Shop Cloud account not signed in.');
+
+  // Build push list: start with pending outbox, and on fullPush include all local entities
+  const pushMap = new Map<string, SyncOutboxItem>();
+  if (options.fullPush) {
+    const add = (entityType: SyncOutboxItem['entityType'], entityId: string, payload: unknown) => {
+      pushMap.set(`${entityType}:${entityId}`, {
+        id: `full-${entityType}-${entityId}`,
+        entityType,
+        entityId,
+        payloadJson: JSON.stringify(payload),
+        attempts: 0,
+        lastError: null,
+        createdAt: new Date().toISOString(),
+      });
+    };
+    add('shop_profile', db.shopProfile.id, db.shopProfile);
+    add('daily_rates', db.dailyRates.id, db.dailyRates);
+    for (const p of db.presets) add('preset', p.id, p);
+    for (const c of db.customers) add('customer', c.id, c);
+    for (const b of db.bills) add('bill', b.id, b);
+    for (const pay of db.payments) add('payment', pay.id, pay);
+  }
+  for (const o of db.outbox) {
+    pushMap.set(`${o.entityType}:${o.entityId}`, o);
+  }
 
   const remainingOutbox: SyncOutboxItem[] = [];
   let pushedCount = 0;
+  let firstError: string | null = null;
 
-  // 1) PUSH outbox items in order
-  for (const item of db.outbox) {
+  // 1) PUSH to Supabase Postgres
+  for (const item of pushMap.values()) {
     const table = tableNameForEntity(item.entityType);
     try {
       const payload = JSON.parse(item.payloadJson) as Record<string, unknown>;
@@ -141,16 +172,23 @@ export async function runTwoWaySync(db: PersistedDatabase): Promise<TwoWaySyncRe
       if (error) throw error;
       pushedCount++;
     } catch (err) {
+      const friendly = formatSupabaseError(err);
+      if (!firstError) firstError = friendly;
       remainingOutbox.push({
         ...item,
         attempts: item.attempts + 1,
-        lastError: err instanceof Error ? err.message : String(err),
+        lastError: friendly,
       });
     }
   }
 
-  // 2) PULL newer rows from cloud (for multi-device Windows <-> Android sync)
-  const since = db.syncMeta.lastPulledAt || '1970-01-01T00:00:00.000Z';
+  // If every push failed due to schema/permission error, surface immediately so user sees why!
+  if (firstError && pushedCount === 0 && remainingOutbox.length > 0 && firstError.includes('42501')) {
+    throw new Error(firstError);
+  }
+
+  // 2) PULL from Supabase Postgres (all rows on first/full pull, incremental afterwards)
+  const since = options.fullPull || !db.syncMeta.lastPulledAt ? '1970-01-01T00:00:00.000Z' : db.syncMeta.lastPulledAt;
   let pulledCount = 0;
   const merged: TwoWaySyncResult['merged'] = {};
 
@@ -159,15 +197,18 @@ export async function runTwoWaySync(db: PersistedDatabase): Promise<TwoWaySyncRe
       .from(table)
       .select('payload')
       .eq('shop_id', user.userId)
-      .gt('updated_at', since)
-      .limit(500);
-    if (error || !data) return [];
+      .gte('updated_at', since)
+      .limit(1000);
+    if (error) {
+      throw new Error(formatSupabaseError(error));
+    }
+    if (!data) return [];
     return data.map((row: { payload: T }) => row.payload);
   };
 
   const remoteProfiles = await pullTable<ShopProfile>('dj_shop_profile');
   if (remoteProfiles.length > 0) {
-    const latest = remoteProfiles[remoteProfiles.length - 1];
+    const latest = remoteProfiles.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
     if (latest.updatedAt > db.shopProfile.updatedAt) {
       merged.shopProfile = latest;
       pulledCount++;
@@ -176,7 +217,7 @@ export async function runTwoWaySync(db: PersistedDatabase): Promise<TwoWaySyncRe
 
   const remoteRates = await pullTable<DailyRates>('dj_daily_rates');
   if (remoteRates.length > 0) {
-    const latest = remoteRates[remoteRates.length - 1];
+    const latest = remoteRates.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
     if (latest.updatedAt > db.dailyRates.updatedAt) {
       merged.dailyRates = latest;
       pulledCount++;
@@ -229,69 +270,96 @@ export async function runTwoWaySync(db: PersistedDatabase): Promise<TwoWaySyncRe
     pushedCount,
     pulledCount,
     remainingOutbox,
+    lastError: firstError,
     merged,
     syncedAt: new Date().toISOString(),
   };
 }
 
-export async function uploadEncryptedCloudBackup(
-  db: PersistedDatabase,
-  recoveryPassword: string
-): Promise<{ fileName: string; sizeBytes: number; checksum: string }> {
+/**
+ * Subscribes to live Supabase Realtime changes so bills created on Android appear on Windows
+ * within 1–2 seconds (and vice versa).
+ */
+export function startRealtimeSync(shopUserId: string, onRemoteChange: () => void): void {
+  stopRealtimeSync();
   const sb = getSupabaseClient();
-  if (!sb) throw new Error('Cloud configured nahi hai.');
-  const user = await getActiveCloudUser();
-  if (!user) throw new Error('Cloud backup ke liye pehle Supabase me login karein.');
+  if (!sb || !shopUserId) return;
 
-  const plainJson = JSON.stringify(db);
-  const { envelopeText, checksum } = await encryptBackupPayload(plainJson, recoveryPassword);
-  const dateStamp = new Date().toISOString().slice(0, 10);
-  const timeStamp = new Date().toISOString().slice(11, 19).replace(/:/g, '');
-  const fileName = `deep-jewellers-${dateStamp}-${timeStamp}.djbackup`;
-  const path = `${user.userId}/${fileName}`;
-  const blob = new Blob([envelopeText], { type: 'application/json' });
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  const trigger = () => {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(onRemoteChange, 700);
+  };
 
-  const { error } = await sb.storage.from('shop-backups').upload(path, blob, {
-    upsert: true,
-    contentType: 'application/json',
-  });
-  if (error) {
-    throw new Error(`Cloud upload failed: ${error.message}`);
+  const tables = ['dj_bills', 'dj_customers', 'dj_payments', 'dj_daily_rates', 'dj_shop_profile', 'dj_presets'];
+  let channel = sb.channel(`dj-sync-${shopUserId}`);
+  for (const tbl of tables) {
+    channel = channel.on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: tbl, filter: `shop_id=eq.${shopUserId}` },
+      trigger
+    );
   }
-
-  return { fileName, sizeBytes: blob.size, checksum };
+  realtimeChannel = channel.subscribe();
 }
 
-export async function listCloudBackups(): Promise<{ name: string; updatedAt: string; size: number }[]> {
+export function stopRealtimeSync(): void {
   const sb = getSupabaseClient();
-  if (!sb) return [];
-  const user = await getActiveCloudUser();
-  if (!user) return [];
-  const { data, error } = await sb.storage.from('shop-backups').list(user.userId, {
-    limit: 30,
-    sortBy: { column: 'created_at', order: 'desc' },
-  });
-  if (error || !data) return [];
-  return data
-    .filter((f) => f.name.endsWith('.djbackup'))
-    .map((f) => ({
-      name: f.name,
-      updatedAt: f.updated_at || f.created_at || '',
-      size: (f.metadata as { size?: number } | null)?.size || 0,
-    }));
+  if (realtimeChannel && sb) {
+    void sb.removeChannel(realtimeChannel);
+  }
+  realtimeChannel = null;
 }
 
-export async function restoreFromCloudBackup(
-  fileName: string,
-  recoveryPassword: string
-): Promise<PersistedDatabase> {
-  const sb = getSupabaseClient();
-  if (!sb) throw new Error('Cloud configured nahi hai.');
-  const user = await getActiveCloudUser();
-  if (!user) throw new Error('Cloud login zaroori hai.');
-  const { data, error } = await sb.storage.from('shop-backups').download(`${user.userId}/${fileName}`);
-  if (error || !data) throw new Error(error?.message || 'Backup download failed.');
-  const envelopeText = await data.text();
-  const plainJson = await decryptBackupPayload(envelopeText, recoveryPassword);
-  return JSON.parse(plainJson) as PersistedDatabase;
+/**
+ * Conflict-free smart merge for Backup Restore:
+ * Never deletes newer bills/customers — merges by UUID keeping the newest `updatedAt`.
+ */
+export function mergeDatabasesConflictFree(
+  current: PersistedDatabase,
+  incoming: Partial<PersistedDatabase>
+): { merged: PersistedDatabase; addedBills: number; addedCustomers: number } {
+  const mergeList = <T extends { id: string; updatedAt: string }>(a: T[], b?: T[]) => {
+    const map = new Map<string, T>(a.map((x) => [x.id, x]));
+    let added = 0;
+    for (const item of b || []) {
+      const existing = map.get(item.id);
+      if (!existing) {
+        map.set(item.id, item);
+        added++;
+      } else if (item.updatedAt > existing.updatedAt) {
+        map.set(item.id, item);
+      }
+    }
+    return { list: Array.from(map.values()), added };
+  };
+
+  const billsRes = mergeList(current.bills, incoming.bills);
+  const custRes = mergeList(current.customers, incoming.customers);
+  const payRes = mergeList(current.payments, incoming.payments);
+  const presetRes = mergeList(current.presets, incoming.presets);
+
+  const shopProfile =
+    incoming.shopProfile && incoming.shopProfile.updatedAt > current.shopProfile.updatedAt
+      ? { ...current.shopProfile, ...incoming.shopProfile }
+      : current.shopProfile;
+
+  const dailyRates =
+    incoming.dailyRates && incoming.dailyRates.updatedAt > current.dailyRates.updatedAt
+      ? { ...current.dailyRates, ...incoming.dailyRates }
+      : current.dailyRates;
+
+  return {
+    merged: {
+      ...current,
+      shopProfile,
+      dailyRates,
+      presets: presetRes.list,
+      customers: custRes.list,
+      bills: billsRes.list.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      payments: payRes.list.sort((a, b) => b.paidAt.localeCompare(a.paidAt)),
+    },
+    addedBills: billsRes.added,
+    addedCustomers: custRes.added,
+  };
 }

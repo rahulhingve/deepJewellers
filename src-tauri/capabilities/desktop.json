@@ -6,6 +6,7 @@
   "windows": ["main"],
   "permissions": [
     "updater:default",
-    "process:default"
+    "process:default",
+    "opener:allow-reveal-item-in-dir"
   ]
 }

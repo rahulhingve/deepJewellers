@@ -1,6 +1,6 @@
 [package]
 name = "deep-jewellers"
-version = "1.0.0"
+version = "1.1.0"
 description = "M/s. Deep Jewellers Offline-First Billing & Udhaar App"
 authors = ["Rahul Hingve"]
 edition = "2021"

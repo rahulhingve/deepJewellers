@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { IndianRupee, Phone, Printer, Search, UserPlus } from 'lucide-react';
 import { formatRupees, rupeesToPaise } from '@/lib/calc';
+import { UI_COPY } from '@/lib/i18n';
 import { useAppStore } from '@/store/useAppStore';
 
 export const CustomersPage: React.FC = () => {
+  const uiLang = useAppStore((s) => s.uiLang);
   const customers = useAppStore((s) => s.customers);
   const bills = useAppStore((s) => s.bills);
   const payments = useAppStore((s) => s.payments);
@@ -12,18 +14,18 @@ export const CustomersPage: React.FC = () => {
   const setPreviewBillId = useAppStore((s) => s.setPreviewBillId);
   const notify = useAppStore((s) => s.notify);
 
+  const t = UI_COPY[uiLang];
+
   const [search, setSearch] = useState('');
   const [onlyUdhaar, setOnlyUdhaar] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showAddForm, setShowAddForm] = useState(false);
 
-  // Add customer fields
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newAddress, setNewAddress] = useState('');
   const [newKyc, setNewKyc] = useState('');
 
-  // Receive udhaar payment
   const [payRs, setPayRs] = useState('');
   const [payMode, setPayMode] = useState<'cash' | 'upi' | 'bank' | 'card'>('cash');
 
@@ -68,7 +70,7 @@ export const CustomersPage: React.FC = () => {
     setNewAddress('');
     setNewKyc('');
     setShowAddForm(false);
-    notify(`Customer "${saved.name}" saved!`, 'success');
+    notify(`Customer "${saved.name}" saved.`, 'success');
   };
 
   const handleReceiveUdhaar = async (e: React.FormEvent) => {
@@ -82,110 +84,105 @@ export const CustomersPage: React.FC = () => {
       customerName: activeCust.customer.name,
       mode: payMode,
       amountPaise: amt,
-      notes: 'Khata Payment Received',
+      notes: 'Ledger Payment',
     });
     setPayRs('');
-    notify(`${formatRupees(amt, false)} jama ho gaya!`, 'success');
+    notify(`Recorded ${formatRupees(amt, false)}.`, 'success');
   };
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-bold text-base text-[#1E1B18]">Grahak aur Udhaar Khata (Customers)</h2>
-          <p className="text-xs text-neutral-500">
-            Har bill se customer apne aap save hota hai — dobara bill banate waqt details auto-fill hongi.
-          </p>
-        </div>
+      <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 shadow-[0_1px_2px_rgba(26,23,20,0.04)] flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-lg font-semibold tracking-tight text-[#1A1714]">{t.customers.title}</h1>
         <button
           type="button"
           onClick={() => setShowAddForm((v) => !v)}
-          className="px-3.5 py-2 rounded-xl bg-[#9E7320] hover:bg-[#825D15] text-white text-xs font-semibold flex items-center gap-1.5"
+          className="h-9 px-3.5 rounded-lg bg-[#946B1B] hover:bg-[#7A5712] text-white text-xs font-medium flex items-center gap-1.5"
         >
           <UserPlus className="w-4 h-4" />
-          Naya Customer
+          {t.customers.addCustomer}
         </button>
       </div>
 
       {showAddForm && (
         <form
           onSubmit={handleAddCustomer}
-          className="bg-white border border-[#E7DEC8] rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-5 gap-2.5 items-end"
+          className="bg-white border border-[#E5DCC5] rounded-xl p-4 grid grid-cols-1 sm:grid-cols-5 gap-2.5 items-end"
         >
           <div>
-            <label className="block text-xs text-neutral-600 mb-1">Name *</label>
+            <label className="block text-xs font-medium text-[#5C5446] mb-1">Name *</label>
             <input
               required
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              placeholder="Customer Name"
-              className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
+              placeholder="Full name"
+              className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
             />
           </div>
           <div>
-            <label className="block text-xs text-neutral-600 mb-1">Mobile</label>
+            <label className="block text-xs font-medium text-[#5C5446] mb-1">Mobile</label>
             <input
               value={newPhone}
               onChange={(e) => setNewPhone(e.target.value)}
-              placeholder="10-digit mobile"
-              className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
+              placeholder="Phone number"
+              className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
             />
           </div>
           <div>
-            <label className="block text-xs text-neutral-600 mb-1">Address</label>
+            <label className="block text-xs font-medium text-[#5C5446] mb-1">Address</label>
             <input
               value={newAddress}
               onChange={(e) => setNewAddress(e.target.value)}
-              placeholder="Village / City"
-              className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
+              placeholder="City / Market"
+              className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
             />
           </div>
           <div>
-            <label className="block text-xs text-neutral-600 mb-1">Aadhaar / PAN</label>
+            <label className="block text-xs font-medium text-[#5C5446] mb-1">PAN / Aadhaar</label>
             <input
               value={newKyc}
               onChange={(e) => setNewKyc(e.target.value.toUpperCase())}
-              placeholder="Optional"
-              className="w-full px-3 py-2 rounded-xl border border-[#DFD4B8] text-sm"
+              placeholder={t.common.optional}
+              className="w-full h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm uppercase"
             />
           </div>
           <button
             type="submit"
-            className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold"
+            className="h-10 px-4 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-sm font-medium"
           >
-            Save
+            {t.common.save}
           </button>
         </form>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Customer List */}
-        <div className="lg:col-span-5 bg-white border border-[#E7DEC8] rounded-2xl overflow-hidden">
+        {/* Directory */}
+        <div className="lg:col-span-5 bg-white border border-[#E5DCC5] rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(26,23,20,0.04)]">
           <div className="p-3 border-b border-[#EFE8D6] flex items-center gap-2">
             <div className="relative flex-1">
-              <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[#736A5B] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search customer..."
-                className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-[#DFD4B8] text-xs"
+                placeholder={t.customers.searchPlaceholder}
+                className="w-full h-9 pl-9 pr-3 rounded-lg border border-[#DDD2B8] text-xs"
               />
             </div>
             <button
               type="button"
               onClick={() => setOnlyUdhaar((v) => !v)}
-              className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold border ${
-                onlyUdhaar ? 'bg-red-600 border-red-600 text-white' : 'border-[#DFD4B8] text-neutral-600'
+              className={`h-9 px-3 rounded-lg text-xs font-medium border shrink-0 ${
+                onlyUdhaar ? 'bg-[#B91C1C] border-[#B91C1C] text-white' : 'border-[#DDD2B8] text-[#5C5446]'
               }`}
             >
-              Only Udhaar
+              {t.customers.onlyDue}
             </button>
           </div>
 
-          <div className="divide-y divide-[#F3EDE0] max-h-[540px] overflow-y-auto">
+          <div className="divide-y divide-[#F2ECE0] max-h-[520px] overflow-y-auto">
             {customerSummaries.length === 0 ? (
-              <div className="p-6 text-center text-xs text-neutral-500">Abhi koi customer nahi hai.</div>
+              <div className="p-6 text-center text-xs text-[#736A5B]">{t.customers.noCustomers}</div>
             ) : (
               customerSummaries.map((item) => (
                 <button
@@ -193,25 +190,25 @@ export const CustomersPage: React.FC = () => {
                   type="button"
                   onClick={() => setSelectedId(item.customer.id)}
                   className={`w-full px-4 py-3 text-left flex items-center justify-between gap-2 transition ${
-                    activeCust?.customer.id === item.customer.id ? 'bg-[#FBF5E6]' : 'hover:bg-[#FAF8F4]'
+                    activeCust?.customer.id === item.customer.id ? 'bg-[#FAF4E4]' : 'hover:bg-[#F8F5EE]'
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="font-bold text-sm text-[#1E1B18] truncate">{item.customer.name}</div>
-                    <div className="text-xs text-neutral-500 truncate">
+                    <div className="font-semibold text-sm text-[#1A1714] truncate">{item.customer.name}</div>
+                    <div className="text-xs text-[#736A5B] truncate">
                       {item.customer.phone || item.customer.address || `${item.billCount} bills`}
                     </div>
                   </div>
                   <div className="text-right shrink-0">
                     {item.totalDue > 0 ? (
-                      <div className="text-xs font-bold text-red-600 tabular-nums">
-                        Udhaar: {formatRupees(item.totalDue, false)}
+                      <div className="text-xs font-semibold text-[#B91C1C] tabular-nums">
+                        {formatRupees(item.totalDue, false)}
                       </div>
                     ) : (
-                      <div className="text-xs font-medium text-emerald-700">Clear ✓</div>
+                      <div className="text-xs font-medium text-[#15803D]">{t.common.clear}</div>
                     )}
-                    <div className="text-[11px] text-neutral-500 tabular-nums">
-                      Total: {formatRupees(item.totalBought, false)}
+                    <div className="text-xs text-[#736A5B] tabular-nums">
+                      {formatRupees(item.totalBought, false)}
                     </div>
                   </div>
                 </button>
@@ -220,21 +217,19 @@ export const CustomersPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Customer Khata Detail */}
-        <div className="lg:col-span-7 bg-white border border-[#E7DEC8] rounded-2xl p-4 space-y-4">
+        {/* Ledger Panel */}
+        <div className="lg:col-span-7 bg-white border border-[#E5DCC5] rounded-xl p-4 shadow-[0_1px_2px_rgba(26,23,20,0.04)] space-y-4">
           {!activeCust ? (
-            <div className="p-8 text-center text-sm text-neutral-500">
-              Left list se kisi customer ko select karein unka khata dekhne ke liye.
-            </div>
+            <div className="p-8 text-center text-sm text-[#736A5B]">{t.customers.selectCustomer}</div>
           ) : (
             <>
               <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#EFE8D6]">
                 <div>
-                  <h3 className="font-bold text-lg text-[#1E1B18]">{activeCust.customer.name}</h3>
-                  <div className="text-xs text-neutral-600 flex flex-wrap items-center gap-3 mt-1">
+                  <h2 className="font-semibold text-base text-[#1A1714]">{activeCust.customer.name}</h2>
+                  <div className="text-xs text-[#5C5446] flex flex-wrap items-center gap-3 mt-1">
                     {activeCust.customer.phone && (
                       <span className="flex items-center gap-1">
-                        <Phone className="w-3.5 h-3.5 text-[#9E7320]" /> {activeCust.customer.phone}
+                        <Phone className="w-3.5 h-3.5 text-[#946B1B]" /> {activeCust.customer.phone}
                       </span>
                     )}
                     {activeCust.customer.address && <span>{activeCust.customer.address}</span>}
@@ -242,8 +237,8 @@ export const CustomersPage: React.FC = () => {
                   </div>
                 </div>
                 <div className="text-right">
-                  <div className="text-xs text-neutral-500">Pending Udhaar</div>
-                  <div className={`text-xl font-extrabold tabular-nums ${activeCust.totalDue > 0 ? 'text-red-600' : 'text-emerald-700'}`}>
+                  <div className="text-xs text-[#736A5B]">{t.customers.pendingBalance}</div>
+                  <div className={`text-xl font-semibold tabular-nums ${activeCust.totalDue > 0 ? 'text-[#B91C1C]' : 'text-[#15803D]'}`}>
                     {formatRupees(activeCust.totalDue, false)}
                   </div>
                 </div>
@@ -252,11 +247,11 @@ export const CustomersPage: React.FC = () => {
               {activeCust.totalDue > 0 && (
                 <form
                   onSubmit={handleReceiveUdhaar}
-                  className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 flex flex-wrap items-end gap-2"
+                  className="bg-emerald-50/60 border border-emerald-200 rounded-lg p-3 flex flex-wrap items-end gap-2"
                 >
                   <div className="flex-1 min-w-[120px]">
-                    <label className="block text-[11px] font-semibold text-emerald-900 mb-1">
-                      Udhaar Paisa Jama Karein (₹)
+                    <label className="block text-xs font-medium text-[#166534] mb-1">
+                      {t.customers.receiveDue}
                     </label>
                     <input
                       type="number"
@@ -265,13 +260,13 @@ export const CustomersPage: React.FC = () => {
                       value={payRs}
                       onChange={(e) => setPayRs(e.target.value)}
                       placeholder={String(Math.round(activeCust.totalDue / 100))}
-                      className="w-full px-3 py-1.5 rounded-lg border border-emerald-300 bg-white text-sm font-bold tabular-nums"
+                      className="w-full h-9 px-3 rounded-lg border border-emerald-300 bg-white text-sm font-semibold tabular-nums"
                     />
                   </div>
                   <select
                     value={payMode}
                     onChange={(e) => setPayMode(e.target.value as 'cash' | 'upi' | 'bank' | 'card')}
-                    className="px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-white text-xs font-semibold"
+                    className="h-9 px-2.5 rounded-lg border border-emerald-300 bg-white text-xs font-medium"
                   >
                     <option value="cash">Cash</option>
                     <option value="upi">UPI</option>
@@ -279,40 +274,41 @@ export const CustomersPage: React.FC = () => {
                   </select>
                   <button
                     type="submit"
-                    className="px-4 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1"
+                    className="h-9 px-3.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-medium flex items-center gap-1"
                   >
                     <IndianRupee className="w-3.5 h-3.5" />
-                    Jama Karein
+                    {t.customers.recordPayment}
                   </button>
                 </form>
               )}
 
-              {/* Bills History */}
               <div className="space-y-2">
-                <h4 className="text-xs font-bold uppercase tracking-wide text-neutral-500">Bills ({activeBills.length})</h4>
-                <div className="divide-y divide-[#F3EDE0] border border-[#EFE8D6] rounded-xl">
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-[#736A5B]">
+                  {t.customers.billsHistory} ({activeBills.length})
+                </h3>
+                <div className="divide-y divide-[#F2ECE0] border border-[#EFE8D6] rounded-lg">
                   {activeBills.map((b) => (
                     <div key={b.id} className="px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
                       <div>
-                        <span className="font-bold text-[#1E1B18]">{b.billNo}</span>
-                        <span className="text-neutral-500 ml-2">{b.billDate}</span>
-                        {b.status === 'cancelled' && (
-                          <span className="ml-2 text-red-600 font-semibold">(CANCELLED)</span>
-                        )}
+                        <span className="font-semibold text-[#1A1714]">{b.billNo}</span>
+                        <span className="text-[#736A5B] ml-2">{b.billDate}</span>
+                        {b.status === 'cancelled' && <span className="ml-2 text-[#B91C1C]">Cancelled</span>}
                       </div>
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-2.5">
                         <div className="text-right tabular-nums">
-                          <div className="font-bold">{formatRupees(b.netPayablePaise, false)}</div>
+                          <div className="font-semibold">{formatRupees(b.netPayablePaise, false)}</div>
                           {b.balancePaise > 0 && b.status === 'final' && (
-                            <div className="text-red-600 font-semibold">Due: {formatRupees(b.balancePaise, false)}</div>
+                            <div className="text-[#B91C1C] font-medium">
+                              {t.common.due}: {formatRupees(b.balancePaise, false)}
+                            </div>
                           )}
                         </div>
                         <button
                           type="button"
                           onClick={() => setPreviewBillId(b.id)}
-                          className="p-1.5 rounded-lg border border-[#DFD4B8] hover:bg-[#FBF5E6]"
+                          className="h-8 w-8 rounded-lg border border-[#DDD2B8] hover:bg-[#FAF4E4] flex items-center justify-center"
                         >
-                          <Printer className="w-3.5 h-3.5 text-[#7A5714]" />
+                          <Printer className="w-3.5 h-3.5 text-[#6B4E12]" />
                         </button>
                       </div>
                     </div>
@@ -320,22 +316,21 @@ export const CustomersPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Payments History */}
               {activePayments.length > 0 && (
                 <div className="space-y-2">
-                  <h4 className="text-xs font-bold uppercase tracking-wide text-neutral-500">
-                    Payments Received ({activePayments.length})
-                  </h4>
-                  <div className="divide-y divide-[#F3EDE0] border border-[#EFE8D6] rounded-xl">
+                  <h3 className="text-xs font-semibold uppercase tracking-wide text-[#736A5B]">
+                    {t.customers.paymentsHistory} ({activePayments.length})
+                  </h3>
+                  <div className="divide-y divide-[#F2ECE0] border border-[#EFE8D6] rounded-lg">
                     {activePayments.map((p) => (
                       <div key={p.id} className="px-3 py-2 flex items-center justify-between text-xs">
                         <div>
-                          <span className="font-semibold text-emerald-800">{p.mode.toUpperCase()}</span>
-                          <span className="text-neutral-500 ml-2">
+                          <span className="font-semibold text-[#15803D]">{p.mode.toUpperCase()}</span>
+                          <span className="text-[#736A5B] ml-2">
                             {new Date(p.paidAt).toLocaleDateString('en-IN')} • {p.notes}
                           </span>
                         </div>
-                        <span className="font-bold text-emerald-700 tabular-nums">
+                        <span className="font-semibold text-[#15803D] tabular-nums">
                           +{formatRupees(p.amountPaise, false)}
                         </span>
                       </div>

@@ -12,9 +12,9 @@ import {
   RefreshCw,
   Settings,
   Users,
-  Wifi,
 } from 'lucide-react';
 import { formatPaise, formatRupees, rupeesToPaise } from '@/lib/calc';
+import { UI_COPY } from '@/lib/i18n';
 import { useAppStore } from '@/store/useAppStore';
 import shopLogo from '@/assets/deep-jewellers-logo.png';
 
@@ -23,6 +23,7 @@ interface HomeDashboardProps {
 }
 
 export const HomeDashboard: React.FC<HomeDashboardProps> = ({ onQuickStartBill }) => {
+  const uiLang = useAppStore((s) => s.uiLang);
   const shopProfile = useAppStore((s) => s.shopProfile);
   const dailyRates = useAppStore((s) => s.dailyRates);
   const fetchingRates = useAppStore((s) => s.fetchingRates);
@@ -32,6 +33,8 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({ onQuickStartBill }
   const setPreviewBillId = useAppStore((s) => s.setPreviewBillId);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const notify = useAppStore((s) => s.notify);
+
+  const t = UI_COPY[uiLang];
 
   const [editingRates, setEditingRates] = useState(false);
   const [g24, setG24] = useState(String(dailyRates.gold24kPaise / 100));
@@ -46,12 +49,10 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({ onQuickStartBill }
   const monthPrefix = todayStr.slice(0, 7);
 
   const activeInvoices = bills.filter((b) => b.status === 'final' && b.billType !== 'estimate');
-  const todaySales = activeInvoices
-    .filter((b) => b.billDate === todayStr)
-    .reduce((sum, b) => sum + b.netPayablePaise, 0);
-  const monthSales = activeInvoices
-    .filter((b) => b.billDate.startsWith(monthPrefix))
-    .reduce((sum, b) => sum + b.netPayablePaise, 0);
+  const todayBills = activeInvoices.filter((b) => b.billDate === todayStr);
+  const monthBills = activeInvoices.filter((b) => b.billDate.startsWith(monthPrefix));
+  const todaySales = todayBills.reduce((sum, b) => sum + b.netPayablePaise, 0);
+  const monthSales = monthBills.reduce((sum, b) => sum + b.netPayablePaise, 0);
   const totalUdhaar = activeInvoices.reduce((sum, b) => sum + b.balancePaise, 0);
   const udhaarCustomersCount = new Set(
     activeInvoices.filter((b) => b.balancePaise > 0).map((b) => b.customerId || b.customerName)
@@ -84,141 +85,129 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({ onQuickStartBill }
       source: 'manual',
     });
     setEditingRates(false);
-    notify('Manual Gold / Silver / Platinum rates save ho gaye!', 'success');
+    notify('Rates updated.', 'success');
   };
 
   return (
-    <div className="space-y-5">
-      {/* Hero Banner */}
-      <div className="bg-gradient-to-r from-[#FFFDF8] via-[#FBF5E6] to-[#F6EBD0] border border-[#E6D7B3] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <img
-            src={shopLogo}
-            alt="Deep Jewellers"
-            className="w-14 h-14 sm:w-16 sm:h-16 object-contain shrink-0"
-          />
-          <div>
-            <h1 className="text-lg sm:text-xl font-bold text-[#5E410B]">{shopProfile.shopName}</h1>
-            <p className="text-xs sm:text-sm text-[#7A6130]">
-              {shopProfile.addressLine1} • {new Date().toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })}
+    <div className="space-y-4 sm:space-y-5">
+      {/* Header Banner */}
+      <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(26,23,20,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5 min-w-0">
+          <img src={shopLogo} alt="Deep Jewellers" className="w-12 h-12 sm:w-14 sm:h-14 object-contain shrink-0" />
+          <div className="min-w-0">
+            <h1 className="text-lg font-semibold tracking-tight text-[#1A1714] truncate">{shopProfile.shopName}</h1>
+            <p className="text-xs text-[#736A5B] truncate">
+              {shopProfile.addressLine1} •{' '}
+              {new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="grid grid-cols-2 sm:flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={() => onQuickStartBill('invoice')}
-            className="flex-1 sm:flex-none px-5 py-3 rounded-xl bg-[#9E7320] hover:bg-[#825D15] text-white font-semibold text-sm shadow-md shadow-[#9E7320]/20 flex items-center justify-center gap-2 transition active:scale-[0.99]"
+            className="h-10 px-4 rounded-lg bg-[#946B1B] hover:bg-[#7A5712] text-white text-sm font-medium flex items-center justify-center gap-2 transition"
           >
             <FilePlus2 className="w-4 h-4" />
-            + Naya Bill (F2)
+            <span>{t.home.newInvoice}</span>
           </button>
           <button
             type="button"
             onClick={() => onQuickStartBill('estimate')}
-            className="flex-1 sm:flex-none px-4 py-3 rounded-xl bg-white hover:bg-[#FFFDF8] border border-[#D9C493] text-[#6E4F12] font-semibold text-sm flex items-center justify-center gap-2 transition"
+            className="h-10 px-3.5 rounded-lg border border-[#DDD2B8] bg-[#FAF4E4]/60 hover:bg-[#FAF4E4] text-[#5C410D] text-sm font-medium flex items-center justify-center gap-1.5 transition"
           >
             <FileText className="w-4 h-4" />
-            + Estimate
+            <span>{t.home.newEstimate}</span>
           </button>
         </div>
       </div>
 
-      {/* Gentle One-Time Setup Reminder */}
+      {/* Compact Setup Reminder */}
       {missingProfileFields && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 text-xs sm:text-sm text-amber-900">
-            <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
+        <div className="bg-[#FAF4E4] border border-[#E2CFA0] rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm text-[#4B370D]">
+            <AlertCircle className="w-4 h-4 text-[#946B1B] shrink-0" />
             <span>
-              <strong>Shop Setup Baaki Hai:</strong> Settings me jakar apna <strong>GSTIN, Mobile, Bank IFSC &amp; UPI ID</strong> aur <strong>Owner PIN</strong> save kar lein taaki har bill par sahi details aur QR print ho.
+              <strong className="font-semibold">{t.home.setupBannerTitle}:</strong> {t.home.setupBannerDesc}
             </span>
           </div>
           <button
             type="button"
             onClick={() => setActiveTab('reports')}
-            className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1.5"
+            className="h-8 px-3 rounded-lg bg-[#946B1B] hover:bg-[#7A5712] text-white text-xs font-medium flex items-center gap-1.5"
           >
             <Settings className="w-3.5 h-3.5" />
-            Settings Kholein
+            {t.home.openSettings}
           </button>
         </div>
       )}
 
-      {/* Today's Rates Card */}
-      <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4 sm:p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-[#FBF5E6] text-[#9E7320] flex items-center justify-center">
+      {/* Bullion Rates Card */}
+      <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(26,23,20,0.04)] space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-[#FAF4E4] text-[#946B1B] flex items-center justify-center shrink-0">
               <Coins className="w-4 h-4" />
             </div>
             <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="font-bold text-sm sm:text-base text-[#1E1B18]">
-                  Aaj Ka Bhav (Gold, Silver &amp; Platinum Rates)
-                </h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold text-[#1A1714]">{t.home.ratesTitle}</h2>
                 <span
-                  className={`text-[10.5px] px-2 py-0.5 rounded-full font-semibold ${
+                  className={`text-xs px-2 py-0.5 rounded-full font-medium ${
                     dailyRates.source === 'live'
-                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                      : 'bg-amber-50 text-amber-800 border border-amber-200'
+                      ? 'bg-emerald-50 text-[#15803D] border border-emerald-200'
+                      : 'bg-[#FAF4E4] text-[#6B4E12] border border-[#E5DCC5]'
                   }`}
                 >
-                  {dailyRates.source === 'live' ? 'Live Online ✓' : 'Manual Rate'}
+                  {dailyRates.source === 'live' ? t.home.liveBadge : t.home.manualBadge}
                 </span>
               </div>
-              <p className="text-[11px] text-neutral-500">
-                Bill me apne aap fill honge • Updated:{' '}
+              <p className="text-xs text-[#736A5B]">
                 {new Date(dailyRates.updatedAt).toLocaleString('en-IN', {
                   day: '2-digit',
                   month: 'short',
                   hour: '2-digit',
                   minute: '2-digit',
                 })}
-                {dailyRates.source === 'live' ? ` • India Duty/Market +${dailyRates.indiaDutyPct ?? 6}%` : ''}
+                {dailyRates.source === 'live' ? ` • Duty +${dailyRates.indiaDutyPct ?? 6}%` : ''}
               </p>
             </div>
           </div>
 
           {!editingRates && (
             <div className="flex flex-wrap items-center gap-2">
-              <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[#E7DEC8] bg-[#FAF8F4] text-[11px] font-semibold text-neutral-700 cursor-pointer select-none">
+              <label className="h-8 px-2.5 rounded-lg border border-[#E5DCC5] bg-[#F8F5EE] text-xs font-medium text-[#5C5446] flex items-center gap-1.5 cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={dailyRates.autoFetchOnline ?? true}
                   onChange={(e) => {
                     const checked = e.target.checked;
-                    void updateDailyRates({
-                      autoFetchOnline: checked,
-                      source: dailyRates.source,
-                    });
-                    if (checked && navigator.onLine) {
-                      void fetchLiveRatesNow(false);
-                    }
+                    void updateDailyRates({ autoFetchOnline: checked, source: dailyRates.source });
+                    if (checked && navigator.onLine) void fetchLiveRatesNow(false);
                   }}
-                  className="accent-[#9E7320]"
+                  className="accent-[#946B1B]"
                 />
-                <Wifi className="w-3 h-3 text-emerald-600" />
-                Auto Online
+                <span>{t.home.autoFetch}</span>
               </label>
 
               <button
                 type="button"
                 disabled={fetchingRates}
                 onClick={() => fetchLiveRatesNow(false)}
-                className="px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5"
+                className="h-8 px-3 rounded-lg bg-[#15803D] hover:bg-[#166534] disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${fetchingRates ? 'animate-spin' : ''}`} />
-                {fetchingRates ? 'Fetching...' : 'Live Rate Lao'}
+                <span>{t.common.refresh}</span>
               </button>
 
               <button
                 type="button"
                 onClick={openEditRates}
-                className="px-3 py-1.5 rounded-xl border border-[#DFD4B8] hover:bg-[#FAF8F4] text-xs font-semibold text-[#6E4F12] flex items-center gap-1.5"
+                className="h-8 px-3 rounded-lg border border-[#DDD2B8] hover:bg-[#FAF4E4] text-[#2A241C] text-xs font-medium flex items-center gap-1.5"
               >
                 <Edit3 className="w-3.5 h-3.5" />
-                Manual Edit
+                <span>{t.common.edit}</span>
               </button>
             </div>
           )}
@@ -227,19 +216,21 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({ onQuickStartBill }
         {!editingRates ? (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
             {[
-              { label: 'Gold 24K (999)', sub: 'per 10 gm', val: dailyRates.gold24kPaise, tone: 'bg-[#FBF6E8] border-[#E7D5A8]' },
-              { label: 'Gold 22K (916)', sub: 'per 10 gm', val: dailyRates.gold22kPaise, tone: 'bg-[#FBF6E8] border-[#E7D5A8]' },
-              { label: 'Gold 18K (750)', sub: 'per 10 gm', val: dailyRates.gold18kPaise, tone: 'bg-[#FAF8F4] border-[#E7DEC8]' },
-              { label: 'Silver 999', sub: 'per 1 kg', val: dailyRates.silver999Paise, tone: 'bg-slate-50 border-slate-200' },
-              { label: 'Silver 925', sub: 'per 10 gm', val: dailyRates.silver925Paise, tone: 'bg-slate-50 border-slate-200' },
-              { label: 'Platinum 950', sub: 'per 10 gm', val: dailyRates.platinum950Paise || 4_200_000, tone: 'bg-zinc-50 border-zinc-200' },
+              { label: 'Gold 24K', sub: '10 gm', val: dailyRates.gold24kPaise, tint: 'bg-[#FAF4E4]/70 border-[#E5D4A8]' },
+              { label: 'Gold 22K', sub: '10 gm', val: dailyRates.gold22kPaise, tint: 'bg-[#FAF4E4]/70 border-[#E5D4A8]' },
+              { label: 'Gold 18K', sub: '10 gm', val: dailyRates.gold18kPaise, tint: 'bg-[#F8F5EE] border-[#E5DCC5]' },
+              { label: 'Silver 999', sub: '1 kg', val: dailyRates.silver999Paise, tint: 'bg-[#F7F8FA] border-[#E2E6EC]' },
+              { label: 'Silver 925', sub: '10 gm', val: dailyRates.silver925Paise, tint: 'bg-[#F7F8FA] border-[#E2E6EC]' },
+              { label: 'Platinum 950', sub: '10 gm', val: dailyRates.platinum950Paise || 4_200_000, tint: 'bg-[#F7F8FA] border-[#E2E6EC]' },
             ].map((r) => (
-              <div key={r.label} className={`rounded-xl border p-3 ${r.tone}`}>
-                <div className="text-[11px] font-semibold text-neutral-600">{r.label}</div>
-                <div className="text-base sm:text-lg font-bold tabular-nums text-[#1E1B18] mt-0.5">
+              <div key={r.label} className={`rounded-lg border p-3 ${r.tint}`}>
+                <div className="flex items-center justify-between text-xs text-[#5C5446]">
+                  <span className="font-medium">{r.label}</span>
+                  <span className="text-[#736A5B]">{r.sub}</span>
+                </div>
+                <div className="text-base font-semibold tabular-nums text-[#1A1714] mt-1">
                   ₹{formatPaise(r.val, false)}
                 </div>
-                <div className="text-[10px] text-neutral-500">{r.sub}</div>
               </div>
             ))}
           </div>
@@ -247,27 +238,27 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({ onQuickStartBill }
           <form onSubmit={handleSaveRates} className="space-y-3 pt-1">
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5">
               {[
-                { label: 'Gold 24K (₹/10g)', val: g24, set: setG24 },
-                { label: 'Gold 22K (₹/10g)', val: g22, set: setG22 },
-                { label: 'Gold 18K (₹/10g)', val: g18, set: setG18 },
-                { label: 'Silver 999 (₹/1kg)', val: s999, set: setS999 },
-                { label: 'Silver 925 (₹/10g)', val: s925, set: setS925 },
-                { label: 'Platinum 950 (₹/10g)', val: pt950, set: setPt950 },
-                { label: 'India Duty / Adj %', val: dutyPct, set: setDutyPct },
+                { label: 'Gold 24K (10g)', val: g24, set: setG24 },
+                { label: 'Gold 22K (10g)', val: g22, set: setG22 },
+                { label: 'Gold 18K (10g)', val: g18, set: setG18 },
+                { label: 'Silver 999 (1kg)', val: s999, set: setS999 },
+                { label: 'Silver 925 (10g)', val: s925, set: setS925 },
+                { label: 'Platinum (10g)', val: pt950, set: setPt950 },
+                { label: 'Duty / Adj (%)', val: dutyPct, set: setDutyPct },
               ].map((f) => (
                 <label key={f.label} className="block space-y-1">
-                  <span className="text-[11px] font-medium text-neutral-600">{f.label}</span>
+                  <span className="text-xs font-medium text-[#5C5446]">{f.label}</span>
                   <input
                     type="number"
                     step="0.01"
                     value={f.val}
                     onChange={(e) => f.set(e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-xl border border-[#DFD4B8] focus:border-[#9E7320] focus:outline-none text-sm font-semibold tabular-nums"
+                    className="w-full h-10 px-2.5 rounded-lg border border-[#DDD2B8] focus:border-[#946B1B] focus:outline-none text-sm font-medium tabular-nums"
                   />
                 </label>
               ))}
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <button
                 type="button"
                 disabled={fetchingRates}
@@ -276,25 +267,25 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({ onQuickStartBill }
                   await fetchLiveRatesNow(false, d);
                   setEditingRates(false);
                 }}
-                className="px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold flex items-center gap-1.5"
+                className="h-9 px-3 rounded-lg border border-emerald-200 bg-emerald-50 text-[#15803D] text-xs font-medium flex items-center gap-1.5"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${fetchingRates ? 'animate-spin' : ''}`} />
-                Live Online Rate Se Bharo (+{dutyPct || 0}% Duty)
+                Fetch Live (+{dutyPct || 0}%)
               </button>
               <div className="flex gap-2">
                 <button
                   type="button"
                   onClick={() => setEditingRates(false)}
-                  className="px-3.5 py-2 rounded-xl border border-neutral-200 text-xs font-semibold"
+                  className="h-9 px-3.5 rounded-lg border border-[#DDD2B8] text-xs font-medium text-[#5C5446]"
                 >
-                  Cancel
+                  {t.common.cancel}
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-xl bg-[#9E7320] hover:bg-[#825D15] text-white text-xs font-semibold flex items-center gap-1.5"
+                  className="h-9 px-4 rounded-lg bg-[#946B1B] hover:bg-[#7A5712] text-white text-xs font-medium flex items-center gap-1.5"
                 >
-                  <Check className="w-4 h-4" />
-                  Save Manual Rates
+                  <Check className="w-3.5 h-3.5" />
+                  {t.common.save}
                 </button>
               </div>
             </div>
@@ -302,138 +293,138 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({ onQuickStartBill }
         )}
       </div>
 
-      {/* KPI Summary Cards */}
+      {/* KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4">
-          <div className="flex items-center justify-between text-xs text-neutral-500 font-medium">
-            <span>Aaj ki Bikri (Today)</span>
-            <IndianRupee className="w-4 h-4 text-[#9E7320]" />
+        <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 shadow-[0_1px_2px_rgba(26,23,20,0.04)]">
+          <div className="flex items-center justify-between text-xs font-medium text-[#736A5B]">
+            <span>{t.home.todaySales}</span>
+            <IndianRupee className="w-4 h-4 text-[#946B1B]" />
           </div>
-          <div className="text-xl font-bold tabular-nums text-[#1E1B18] mt-1.5">
+          <div className="text-xl font-semibold tabular-nums text-[#1A1714] mt-1.5">
             {formatRupees(todaySales, false)}
           </div>
-          <div className="text-[11px] text-neutral-500 mt-0.5">
-            {activeInvoices.filter((b) => b.billDate === todayStr).length} bills today
+          <div className="text-xs text-[#736A5B] mt-0.5">
+            {todayBills.length} {t.home.billsCount}
           </div>
         </div>
 
-        <div className="bg-white border border-[#E7DEC8] rounded-2xl p-4">
-          <div className="flex items-center justify-between text-xs text-neutral-500 font-medium">
-            <span>Is Mahine (Month)</span>
-            <Receipt className="w-4 h-4 text-emerald-600" />
+        <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 shadow-[0_1px_2px_rgba(26,23,20,0.04)]">
+          <div className="flex items-center justify-between text-xs font-medium text-[#736A5B]">
+            <span>{t.home.monthSales}</span>
+            <Receipt className="w-4 h-4 text-[#15803D]" />
           </div>
-          <div className="text-xl font-bold tabular-nums text-[#1E1B18] mt-1.5">
+          <div className="text-xl font-semibold tabular-nums text-[#1A1714] mt-1.5">
             {formatRupees(monthSales, false)}
           </div>
-          <div className="text-[11px] text-neutral-500 mt-0.5">
-            {activeInvoices.filter((b) => b.billDate.startsWith(monthPrefix)).length} invoices this month
+          <div className="text-xs text-[#736A5B] mt-0.5">
+            {monthBills.length} {t.home.billsCount}
           </div>
         </div>
 
         <button
           type="button"
           onClick={() => setActiveTab('customers')}
-          className="bg-white border border-[#E7DEC8] hover:border-red-300 rounded-2xl p-4 text-left transition"
+          className="bg-white border border-[#E5DCC5] hover:border-red-300 rounded-xl p-4 text-left shadow-[0_1px_2px_rgba(26,23,20,0.04)] transition"
         >
-          <div className="flex items-center justify-between text-xs text-neutral-500 font-medium">
-            <span>Kul Baki Udhaar</span>
-            <Users className="w-4 h-4 text-red-500" />
+          <div className="flex items-center justify-between text-xs font-medium text-[#736A5B]">
+            <span>{t.home.pendingDue}</span>
+            <Users className="w-4 h-4 text-[#B91C1C]" />
           </div>
-          <div className={`text-xl font-bold tabular-nums mt-1.5 ${totalUdhaar > 0 ? 'text-red-600' : 'text-emerald-700'}`}>
+          <div className={`text-xl font-semibold tabular-nums mt-1.5 ${totalUdhaar > 0 ? 'text-[#B91C1C]' : 'text-[#15803D]'}`}>
             {formatRupees(totalUdhaar, false)}
           </div>
-          <div className="text-[11px] text-neutral-500 mt-0.5">
-            {udhaarCustomersCount} customer{udhaarCustomersCount === 1 ? '' : 's'} pending
+          <div className="text-xs text-[#736A5B] mt-0.5">
+            {udhaarCustomersCount} {t.home.customersDue}
           </div>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab('bills')}
-          className="bg-white border border-[#E7DEC8] hover:border-[#C5A456] rounded-2xl p-4 text-left transition"
+          className="bg-white border border-[#E5DCC5] hover:border-[#C5A456] rounded-xl p-4 text-left shadow-[0_1px_2px_rgba(26,23,20,0.04)] transition"
         >
-          <div className="flex items-center justify-between text-xs text-neutral-500 font-medium">
-            <span>Total Saved Bills</span>
-            <FileText className="w-4 h-4 text-[#9E7320]" />
+          <div className="flex items-center justify-between text-xs font-medium text-[#736A5B]">
+            <span>{t.home.totalBills}</span>
+            <FileText className="w-4 h-4 text-[#946B1B]" />
           </div>
-          <div className="text-xl font-bold tabular-nums text-[#1E1B18] mt-1.5">{bills.length}</div>
-          <div className="text-[11px] text-neutral-500 mt-0.5">100% offline safe in local DB</div>
+          <div className="text-xl font-semibold tabular-nums text-[#1A1714] mt-1.5">{bills.length}</div>
+          <div className="text-xs text-[#736A5B] mt-0.5">{t.nav.bills}</div>
         </button>
       </div>
 
       {/* Recent Bills */}
-      <div className="bg-white border border-[#E7DEC8] rounded-2xl overflow-hidden">
+      <div className="bg-white border border-[#E5DCC5] rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(26,23,20,0.04)]">
         <div className="px-4 py-3 border-b border-[#EFE8D6] flex items-center justify-between">
-          <h3 className="font-bold text-sm text-[#1E1B18]">Haal ke Bills (Recent Bills)</h3>
+          <h3 className="text-sm font-semibold text-[#1A1714]">{t.home.recentBills}</h3>
           {bills.length > 0 && (
             <button
               type="button"
               onClick={() => setActiveTab('bills')}
-              className="text-xs font-semibold text-[#9E7320] hover:underline"
+              className="text-xs font-medium text-[#946B1B] hover:underline"
             >
-              Sabhi Dekhein →
+              {t.home.viewAll} →
             </button>
           )}
         </div>
 
         {bills.length === 0 ? (
           <div className="p-8 text-center space-y-3">
-            <p className="text-sm text-neutral-600">Abhi koi bill nahi bana hai. Pehla bill 30 second me banayein!</p>
+            <p className="text-sm text-[#736A5B]">{t.home.noBillsYet}</p>
             <button
               type="button"
               onClick={() => onQuickStartBill('invoice')}
-              className="px-4 py-2 rounded-xl bg-[#9E7320] text-white text-xs font-semibold"
+              className="h-9 px-4 rounded-lg bg-[#946B1B] text-white text-xs font-medium"
             >
-              + Pehla Bill Banayein
+              {t.home.createFirstBill}
             </button>
           </div>
         ) : (
-          <div className="divide-y divide-[#F3EDE0]">
+          <div className="divide-y divide-[#F2ECE0]">
             {bills.slice(0, 6).map((b) => (
               <div
                 key={b.id}
-                className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 hover:bg-[#FAF8F4] transition"
+                className="px-4 py-3 flex items-center justify-between gap-3 hover:bg-[#FAF6EC]/60 transition"
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-bold text-sm text-[#1E1B18]">{b.customerName}</span>
-                    <span className="text-xs font-mono text-neutral-500">{b.billNo}</span>
+                    <span className="font-semibold text-sm text-[#1A1714] truncate">{b.customerName}</span>
+                    <span className="text-xs font-mono text-[#736A5B]">{b.billNo}</span>
                     {b.billType === 'estimate' && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">
-                        ESTIMATE
+                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-[#FAF4E4] text-[#6B4E12] font-medium">
+                        Estimate
                       </span>
                     )}
                     {b.status === 'cancelled' && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-100 text-red-700 font-semibold">
-                        CANCELLED
+                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-red-50 text-[#B91C1C] font-medium">
+                        Cancelled
                       </span>
                     )}
                   </div>
-                  <div className="text-xs text-neutral-500 mt-0.5">
+                  <div className="text-xs text-[#736A5B] truncate mt-0.5">
                     {b.billDate} • {b.items.map((i) => i.description).join(', ')}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2.5 shrink-0">
                   <div className="text-right">
-                    <div className="font-bold text-sm tabular-nums text-[#1E1B18]">
+                    <div className="font-semibold text-sm tabular-nums text-[#1A1714]">
                       {formatRupees(b.netPayablePaise, false)}
                     </div>
                     {b.balancePaise > 0 && b.status === 'final' ? (
-                      <div className="text-[11px] font-semibold text-red-600">
-                        Udhaar: {formatRupees(b.balancePaise, false)}
+                      <div className="text-xs font-medium text-[#B91C1C]">
+                        {t.common.due}: {formatRupees(b.balancePaise, false)}
                       </div>
                     ) : (
-                      <div className="text-[11px] text-emerald-700 font-medium">
-                        {b.billType === 'estimate' ? 'Estimate' : b.status === 'cancelled' ? 'Cancelled' : 'Paid ✓'}
+                      <div className="text-xs text-[#15803D]">
+                        {b.billType === 'estimate' ? 'Estimate' : b.status === 'cancelled' ? 'Cancelled' : t.common.paid}
                       </div>
                     )}
                   </div>
                   <button
                     type="button"
                     onClick={() => setPreviewBillId(b.id)}
-                    className="p-2 rounded-xl border border-[#DFD4B8] hover:bg-[#FBF5E6] text-[#7A5714]"
-                    title="Print / PDF"
+                    className="h-9 w-9 rounded-lg border border-[#DDD2B8] hover:bg-[#FAF4E4] text-[#6B4E12] flex items-center justify-center"
+                    title="View PDF"
                   >
                     <Printer className="w-4 h-4" />
                   </button>

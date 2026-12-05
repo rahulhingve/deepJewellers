@@ -139,12 +139,13 @@ jobs:
       - name: Install npm dependencies
         run: npm ci
 
-      - name: Initialize Tauri Android project
+      - name: Initialize & patch Tauri Android project (Safe-Area Insets + Native Print/PDF Share)
         run: |
           npx tauri android init --ci
           if [ -d "src-tauri/icons/android" ]; then
             cp -r src-tauri/icons/android/* src-tauri/gen/android/app/src/main/res/
           fi
+          node scripts/patch-android.mjs
 
       - name: Build Android APK (aarch64)
         env:
