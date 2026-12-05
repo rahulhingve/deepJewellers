@@ -170,22 +170,27 @@ jobs:
           "$ANDROID_BUILD_TOOLS/zipalign" -f -p 4 "$RAW_APK" "$ALIGNED_APK"
 
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/release.keystore
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/release.p12
+            KS_FILE="/tmp/release.p12"
+            KS_TYPE="PKCS12"
             KS_PASS="$ANDROID_KEYSTORE_PASSWORD"
             KEY_ALIAS="$ANDROID_KEY_ALIAS"
             KEY_PASS="$ANDROID_KEY_PASSWORD"
           else
-            keytool -genkey -v -keystore /tmp/release.keystore -alias deepjewellers \
+            keytool -genkey -v -keystore /tmp/release.p12 -storetype PKCS12 -alias deepjewellers \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass deepjewellers2026 -keypass deepjewellers2026 \
               -dname "CN=Deep Jewellers, OU=Shop, O=Deep Jewellers, L=Sonbhadra, ST=UP, C=IN"
+            KS_FILE="/tmp/release.p12"
+            KS_TYPE="PKCS12"
             KS_PASS="deepjewellers2026"
             KEY_ALIAS="deepjewellers"
             KEY_PASS="deepjewellers2026"
           fi
 
           "$ANDROID_BUILD_TOOLS/apksigner" sign \
-            --ks /tmp/release.keystore \
+            --ks "$KS_FILE" \
+            --ks-type "$KS_TYPE" \
             --ks-pass "pass:$KS_PASS" \
             --ks-key-alias "$KEY_ALIAS" \
             --key-pass "pass:$KEY_PASS" \

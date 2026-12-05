@@ -31,12 +31,7 @@ import {
   saveTextToDownloads,
   type UpdateCheckResult,
 } from '@/lib/platform';
-import {
-  getActiveCloudUser,
-  isCloudConfigured,
-  signInCloud,
-  signOutCloud,
-} from '@/lib/sync/supabaseSync';
+import { isCloudConfigured } from '@/lib/sync/supabaseSync';
 import type { PersistedDatabase } from '@/lib/db/storage';
 import { uuidv7 } from '@/lib/uuid';
 import { OwnerPinModal } from '@/components/OwnerPinModal';
@@ -53,6 +48,7 @@ function formatBackupTimestamp(): string {
 
 export const ReportsSettingsPage: React.FC = () => {
   const uiLang = useAppStore((s) => s.uiLang);
+  const authSession = useAppStore((s) => s.authSession);
   const shopProfile = useAppStore((s) => s.shopProfile);
   const bills = useAppStore((s) => s.bills);
   const presets = useAppStore((s) => s.presets);
@@ -68,7 +64,7 @@ export const ReportsSettingsPage: React.FC = () => {
   const deletePreset = useAppStore((s) => s.deletePreset);
   const lockSettings = useAppStore((s) => s.lockSettings);
   const syncNow = useAppStore((s) => s.syncNow);
-  const setCloudAccount = useAppStore((s) => s.setCloudAccount);
+  const signOut = useAppStore((s) => s.signOut);
   const recordBackupLog = useAppStore((s) => s.recordBackupLog);
   const getExportDatabase = useAppStore((s) => s.getExportDatabase);
   const restoreMergeDatabase = useAppStore((s) => s.restoreMergeDatabase);
@@ -97,9 +93,6 @@ export const ReportsSettingsPage: React.FC = () => {
   const [presetMetal, setPresetMetal] = useState<MetalType>('gold');
   const [presetUnit, setPresetUnit] = useState<RateUnit>('10gm');
 
-  const [cloudEmail, setCloudEmail] = useState(syncMeta.cloudEmail || '');
-  const [cloudPassword, setCloudPassword] = useState('');
-  const [cloudBusy, setCloudBusy] = useState(false);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
@@ -110,14 +103,6 @@ export const ReportsSettingsPage: React.FC = () => {
     setDraft(shopProfile);
     setTermsText(shopProfile.terms.join('\n'));
   }, [shopProfile]);
-
-  useEffect(() => {
-    getActiveCloudUser().then((u) => {
-      if (u && !syncMeta.cloudEmail) {
-        void setCloudAccount(u.email, u.userId);
-      }
-    });
-  }, [syncMeta.cloudEmail, setCloudAccount]);
 
   const reportBills = useMemo(
     () => bills.filter((b) => b.billDate >= fromDate && b.billDate <= toDate),
@@ -199,31 +184,9 @@ export const ReportsSettingsPage: React.FC = () => {
     notify('Item preset added.', 'success');
   };
 
-  // Connect Shop Cloud (1-time sign in -> immediate full push + full pull!)
-  const handleConnectCloud = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!cloudEmail.trim() || cloudPassword.length < 6) {
-      notify('Enter valid shop email and password.', 'error');
-      return;
-    }
-    setCloudBusy(true);
-    try {
-      const u = await signInCloud(cloudEmail, cloudPassword);
-      await setCloudAccount(u.email, u.userId);
-      setCloudPassword('');
-      // Immediately push ALL local records and pull ALL cloud records!
-      await syncNow({ silent: false, fullPush: true, fullPull: true });
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Sign in failed', 'error');
-    } finally {
-      setCloudBusy(false);
-    }
-  };
-
-  const handleCloudSignOut = async () => {
-    await signOutCloud();
-    await setCloudAccount(null, null);
-    notify('Cloud sync disconnected. Local data remains safe.', 'info');
+  const handleAccountSignOut = async () => {
+    await signOut();
+    notify('Signed out cleanly.', 'info');
   };
 
   // Simple 1-Click Timestamped Backup directly to Downloads/DeepJewellers
@@ -671,7 +634,7 @@ export const ReportsSettingsPage: React.FC = () => {
                     </label>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2.5 text-xs">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                     <label className="space-y-1">
                       <span className="text-[#5C5446] font-medium">Desktop Prefix</span>
                       <input
@@ -846,7 +809,7 @@ export const ReportsSettingsPage: React.FC = () => {
       {/* ================= TAB 3: SIMPLE LIVE SYNC, DOWNLOADS BACKUP & UPDATES ================= */}
       {subTab === 'cloud' && (
         <div className="space-y-4">
-          {/* 1. Live Cloud Sync (Windows <-> Android) */}
+          {/* 1. Live Cloud Sync Status & Account */}
           <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 sm:p-5 space-y-3.5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex items-start gap-2.5">
@@ -857,39 +820,35 @@ export const ReportsSettingsPage: React.FC = () => {
                   <h3 className="text-sm font-semibold text-[#1A1714]">{t.reports.cloudSyncTitle}</h3>
                   <p className="text-xs text-[#736A5B] mt-0.5">
                     {isCloudConfigured()
-                      ? syncMeta.cloudEmail
-                        ? `Pending: ${outbox.length} • Last synced: ${
-                            syncMeta.lastSyncedAt
-                              ? new Date(syncMeta.lastSyncedAt).toLocaleString('en-IN')
-                              : 'Never'
-                          }`
-                        : 'Sign in once with your Shop Email & Password to auto-sync Desktop & Mobile.'
+                      ? `Pending: ${outbox.length} • Last synced: ${
+                          syncMeta.lastSyncedAt
+                            ? new Date(syncMeta.lastSyncedAt).toLocaleString('en-IN')
+                            : 'Just now'
+                        }`
                       : 'Cloud endpoint not configured.'}
                   </p>
                 </div>
               </div>
 
-              {syncMeta.cloudEmail && (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={syncStatus === 'syncing'}
-                    onClick={() => syncNow({ silent: false, fullPush: true, fullPull: true })}
-                    className="h-9 px-3.5 rounded-lg bg-[#946B1B] hover:bg-[#7A5712] text-white text-xs font-medium flex items-center gap-1.5"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
-                    {t.common.syncNow}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCloudSignOut}
-                    className="h-9 px-3 rounded-lg border border-[#DDD2B8] text-xs font-medium text-[#5C5446] flex items-center gap-1"
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    {t.reports.signOut}
-                  </button>
-                </div>
-              )}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={syncStatus === 'syncing'}
+                  onClick={() => syncNow({ silent: false })}
+                  className="h-9 px-3.5 rounded-lg bg-[#946B1B] hover:bg-[#7A5712] disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+                  {t.common.syncNow}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAccountSignOut}
+                  className="h-9 px-3 rounded-lg border border-[#DDD2B8] hover:bg-red-50 hover:border-red-200 hover:text-[#B91C1C] text-xs font-medium text-[#5C5446] flex items-center gap-1"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  {t.reports.signOut}
+                </button>
+              </div>
             </div>
 
             {syncStatus === 'error' && syncMessage && (
@@ -899,39 +858,16 @@ export const ReportsSettingsPage: React.FC = () => {
               </div>
             )}
 
-            {syncMeta.cloudEmail ? (
-              <div className="px-3.5 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-[#166534] flex items-center justify-between gap-2">
+            {authSession && (
+              <div className="px-3.5 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-[#166534] flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  {t.reports.cloudConnectedAs}: <strong>{syncMeta.cloudEmail}</strong>
+                  {t.reports.cloudConnectedAs}: <strong>{authSession.displayName}</strong>{' '}
+                  <span className="font-mono">(@{authSession.username})</span>
                 </span>
-                <span className="font-medium">Realtime Active</span>
+                <span className="font-medium">
+                  {authSession.role === 'super_admin' ? 'Super Admin • Realtime Active' : 'Realtime Active'}
+                </span>
               </div>
-            ) : (
-              <form onSubmit={handleConnectCloud} className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
-                <input
-                  type="email"
-                  required
-                  value={cloudEmail}
-                  onChange={(e) => setCloudEmail(e.target.value)}
-                  placeholder="Shop Email"
-                  className="h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
-                />
-                <input
-                  type="password"
-                  required
-                  value={cloudPassword}
-                  onChange={(e) => setCloudPassword(e.target.value)}
-                  placeholder="Shop Password"
-                  className="h-10 px-3 rounded-lg border border-[#DDD2B8] text-sm"
-                />
-                <button
-                  type="submit"
-                  disabled={cloudBusy}
-                  className="h-10 px-4 rounded-lg bg-[#946B1B] hover:bg-[#7A5712] disabled:opacity-50 text-white text-sm font-medium"
-                >
-                  {cloudBusy ? 'Connecting...' : t.reports.signIn}
-                </button>
-              </form>
             )}
           </div>
 

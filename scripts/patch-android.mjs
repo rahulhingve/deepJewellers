@@ -53,6 +53,7 @@ import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.MediaStore
 import android.util.Base64
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -69,28 +70,40 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     try {
+      WindowCompat.setDecorFitsSystemWindows(window, false)
       window.decorView.setBackgroundColor(Color.parseColor("#F8F5EE"))
+      @Suppress("DEPRECATION")
       window.statusBarColor = Color.parseColor("#F8F5EE")
+      @Suppress("DEPRECATION")
       window.navigationBarColor = Color.parseColor("#FFFFFF")
       val controller = WindowCompat.getInsetsController(window, window.decorView)
       controller.isAppearanceLightStatusBars = true
       controller.isAppearanceLightNavigationBars = true
+
+      // Apply safe-area insets to the Activity root container (NOT WebView directly, which ignores setPadding!)
+      val rootContent = findViewById<ViewGroup>(android.R.id.content)
+      rootContent.setBackgroundColor(Color.parseColor("#F8F5EE"))
+      ViewCompat.setOnApplyWindowInsetsListener(rootContent) { view, insets ->
+        val safeInsets = insets.getInsets(
+          WindowInsetsCompat.Type.systemBars()
+            or WindowInsetsCompat.Type.displayCutout()
+            or WindowInsetsCompat.Type.ime()
+        )
+        view.setPadding(safeInsets.left, safeInsets.top, safeInsets.right, safeInsets.bottom)
+        WindowInsetsCompat.CONSUMED
+      }
+      ViewCompat.requestApplyInsets(rootContent)
     } catch (_: Throwable) {
     }
   }
 
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
-    // Prevent content from going underneath Android status bar / notch or bottom nav buttons
-    ViewCompat.setOnApplyWindowInsetsListener(webView) { v, insets ->
-      val bars = insets.getInsets(
-        WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-      )
-      v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-      insets
+    try {
+      val rootContent = findViewById<ViewGroup>(android.R.id.content)
+      ViewCompat.requestApplyInsets(rootContent)
+    } catch (_: Throwable) {
     }
-    ViewCompat.requestApplyInsets(webView)
-
     webView.addJavascriptInterface(AndroidBridge(), "AndroidBridge")
   }
 
@@ -196,6 +209,14 @@ console.log('Wrote file_paths.xml:', filePathsXml);
 const manifestPath = path.join(androidRoot, 'AndroidManifest.xml');
 if (fs.existsSync(manifestPath)) {
   let manifest = fs.readFileSync(manifestPath, 'utf8');
+  if (!manifest.includes('android:windowSoftInputMode')) {
+    manifest = manifest.replace(
+      /<activity\b/,
+      '<activity\n            android:windowSoftInputMode="adjustResize"'
+    );
+    fs.writeFileSync(manifestPath, manifest, 'utf8');
+    console.log('Added windowSoftInputMode=adjustResize to AndroidManifest.xml');
+  }
   if (!manifest.includes('androidx.core.content.FileProvider')) {
     const providerXml = `
         <provider

@@ -1,7 +1,7 @@
 {
   "name": "deep-jewellers",
   "private": true,
-  "version": "1.1.0",
+  "version": "2.0.0",
   "description": "M/s. Deep Jewellers — Offline-First Jewellery Billing & Udhaar App (Windows + Android)",
   "type": "module",
   "scripts": {

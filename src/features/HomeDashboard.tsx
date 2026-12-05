@@ -16,7 +16,7 @@ import {
 import { formatPaise, formatRupees, rupeesToPaise } from '@/lib/calc';
 import { UI_COPY } from '@/lib/i18n';
 import { useAppStore } from '@/store/useAppStore';
-import shopLogo from '@/assets/deep-jewellers-logo.png';
+import djEmblem from '@/assets/dj-emblem.png';
 
 interface HomeDashboardProps {
   onQuickStartBill: (mode: 'invoice' | 'estimate') => void;
@@ -93,7 +93,11 @@ export const HomeDashboard: React.FC<HomeDashboardProps> = ({ onQuickStartBill }
       {/* Header Banner */}
       <div className="bg-white border border-[#E5DCC5] rounded-xl p-4 sm:p-5 shadow-[0_1px_2px_rgba(26,23,20,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5 min-w-0">
-          <img src={shopLogo} alt="Deep Jewellers" className="w-12 h-12 sm:w-14 sm:h-14 object-contain shrink-0" />
+          <img
+            src={djEmblem}
+            alt="Deep Jewellers"
+            className="w-12 h-12 sm:w-14 sm:h-14 rounded-xl object-cover shrink-0 border border-[#D4BC82] shadow-sm"
+          />
           <div className="min-w-0">
             <h1 className="text-lg font-semibold tracking-tight text-[#1A1714] truncate">{shopProfile.shopName}</h1>
             <p className="text-xs text-[#736A5B] truncate">

@@ -5,9 +5,11 @@ import {
   CloudOff,
   FilePlus2,
   Home,
+  LogOut,
   Receipt,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Sparkles,
   Users,
   X,
@@ -15,18 +17,21 @@ import {
 import type { BillType } from '@/types/models';
 import { UI_COPY } from '@/lib/i18n';
 import { checkForUpdates, installDesktopUpdate, openExternalLink, type UpdateCheckResult } from '@/lib/platform';
-import { getActiveCloudUser, startRealtimeSync, stopRealtimeSync } from '@/lib/sync/supabaseSync';
+import { startRealtimeSync, stopRealtimeSync } from '@/lib/sync/supabaseSync';
 import { InvoicePreviewModal } from '@/components/InvoicePreviewModal';
+import { LoginScreen } from '@/components/LoginScreen';
 import { BillsListPage } from '@/features/BillsListPage';
 import { CustomersPage } from '@/features/CustomersPage';
 import { HomeDashboard } from '@/features/HomeDashboard';
 import { NewBillPage } from '@/features/NewBillPage';
 import { ReportsSettingsPage } from '@/features/ReportsSettingsPage';
+import { SuperAdminPage } from '@/features/SuperAdminPage';
 import { useAppStore, type NavTab } from '@/store/useAppStore';
-import shopLogo from '@/assets/deep-jewellers-logo.png';
+import djEmblem from '@/assets/dj-emblem.png';
 
 export const App: React.FC = () => {
   const ready = useAppStore((s) => s.ready);
+  const authSession = useAppStore((s) => s.authSession);
   const activeTab = useAppStore((s) => s.activeTab);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const uiLang = useAppStore((s) => s.uiLang);
@@ -37,9 +42,8 @@ export const App: React.FC = () => {
   const syncStatus = useAppStore((s) => s.syncStatus);
   const syncMessage = useAppStore((s) => s.syncMessage);
   const outbox = useAppStore((s) => s.outbox);
-  const syncMeta = useAppStore((s) => s.syncMeta);
   const syncNow = useAppStore((s) => s.syncNow);
-  const setCloudAccount = useAppStore((s) => s.setCloudAccount);
+  const signOut = useAppStore((s) => s.signOut);
   const toasts = useAppStore((s) => s.toasts);
   const dismissToast = useAppStore((s) => s.dismissToast);
   const init = useAppStore((s) => s.init);
@@ -50,6 +54,7 @@ export const App: React.FC = () => {
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
 
   const t = UI_COPY[uiLang];
+  const isSuperAdmin = authSession?.role === 'super_admin';
 
   const navItems: {
     id: NavTab;
@@ -62,45 +67,43 @@ export const App: React.FC = () => {
     { id: 'bills', label: t.nav.bills, shortLabel: t.nav.shortBills, icon: Receipt },
     { id: 'customers', label: t.nav.customers, shortLabel: t.nav.shortCustomers, icon: Users },
     { id: 'reports', label: t.nav.reports, shortLabel: t.nav.shortReports, icon: Settings },
+    ...(isSuperAdmin
+      ? [{ id: 'admin' as NavTab, label: t.nav.admin, shortLabel: t.nav.shortAdmin, icon: ShieldCheck }]
+      : []),
   ];
 
   useEffect(() => {
     void init();
   }, [init]);
 
-  // Restore active Supabase session & start Realtime live sync between Windows & Android
+  // Telegram-style Realtime sync: strictly depends ONLY on [ready, userId, shopId] -> ZERO infinite loop!
   useEffect(() => {
-    if (!ready) return;
-    let active = true;
-    getActiveCloudUser()
-      .then((user) => {
-        if (!active || !user) return;
-        if (syncMeta.shopUserId !== user.userId || syncMeta.cloudEmail !== user.email) {
-          void setCloudAccount(user.email, user.userId);
-        }
-        if (navigator.onLine) {
-          void syncNow({ silent: true, fullPull: !syncMeta.lastPulledAt });
-        }
-        startRealtimeSync(user.userId, () => {
-          if (navigator.onLine) {
-            void useAppStore.getState().syncNow({ silent: true });
-          }
-        });
-      })
-      .catch(() => {});
+    if (!ready || !authSession?.userId || !authSession?.shopId) {
+      stopRealtimeSync();
+      return;
+    }
+
+    if (navigator.onLine) {
+      void useAppStore.getState().syncNow({ silent: true });
+    }
+
+    startRealtimeSync(authSession.shopId, () => {
+      if (navigator.onLine) {
+        void useAppStore.getState().syncNow({ silent: true });
+      }
+    });
 
     return () => {
-      active = false;
       stopRealtimeSync();
     };
-  }, [ready, syncMeta.shopUserId, syncMeta.cloudEmail, syncMeta.lastPulledAt, setCloudAccount, syncNow]);
+  }, [ready, authSession?.userId, authSession?.shopId]);
 
   // Reconnect watcher: auto-sync pending offline queue + refresh rates
   useEffect(() => {
     const onOnline = () => {
       setIsOnline(true);
       const st = useAppStore.getState();
-      if (st.syncMeta.cloudEmail) {
+      if (st.authSession) {
         void st.syncNow({ silent: true });
       }
       if (st.dailyRates.autoFetchOnline) {
@@ -119,9 +122,9 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Auto-fetch live daily rates on launch when online
+  // Auto-fetch live daily rates once on login/launch when online
   useEffect(() => {
-    if (!ready || !navigator.onLine) return;
+    if (!ready || !authSession || !navigator.onLine) return;
     const st = useAppStore.getState();
     if (!st.dailyRates.autoFetchOnline) return;
     const nowMs = Date.now();
@@ -134,22 +137,22 @@ export const App: React.FC = () => {
     if (!isManualToday && (!lastFetchMs || nowMs - lastFetchMs > 30 * 60 * 1000)) {
       void st.fetchLiveRatesNow(true);
     }
-  }, [ready]);
+  }, [ready, authSession?.userId]);
 
-  // Periodic background fallback sync every 45s
+  // Gentle periodic background fallback sync every 60s
   useEffect(() => {
-    if (!ready || !syncMeta.cloudEmail) return;
+    if (!ready || !authSession?.userId) return;
     const timer = setInterval(() => {
       if (navigator.onLine) {
-        void syncNow({ silent: true });
+        void useAppStore.getState().syncNow({ silent: true });
       }
-    }, 45_000);
+    }, 60_000);
     return () => clearInterval(timer);
-  }, [ready, syncMeta.cloudEmail, syncNow]);
+  }, [ready, authSession?.userId]);
 
   // Quiet background check for updates
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !authSession) return;
     const timer = setTimeout(() => {
       if (!navigator.onLine) return;
       checkForUpdates()
@@ -157,12 +160,13 @@ export const App: React.FC = () => {
           if (res.available) setUpdateBanner(res);
         })
         .catch(() => {});
-    }, 4000);
+    }, 4500);
     return () => clearTimeout(timer);
-  }, [ready]);
+  }, [ready, authSession?.userId]);
 
   // Desktop shortcut: F2 -> New Bill
   useEffect(() => {
+    if (!authSession) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'F2') {
         e.preventDefault();
@@ -172,7 +176,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [setActiveTab]);
+  }, [authSession, setActiveTab]);
 
   const previewBill = previewBillId ? bills.find((b) => b.id === previewBillId) || null : null;
 
@@ -183,34 +187,64 @@ export const App: React.FC = () => {
 
   if (!ready) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8F5EE] gap-3">
-        <img src={shopLogo} alt="Deep Jewellers" className="w-16 h-16 object-contain" />
-        <p className="text-sm font-medium text-[#5C5446]">M/s. Deep Jewellers</p>
+      <div className="min-h-[100dvh] flex flex-col items-center justify-center bg-[#14110E] gap-3">
+        <img src={djEmblem} alt="Deep Jewellers" className="w-16 h-16 rounded-2xl object-cover shadow-lg border border-[#3C311E]" />
+        <p className="text-sm font-medium text-[#E5C97B]">M/s. Deep Jewellers</p>
       </div>
+    );
+  }
+
+  // Mandatory Login Gate: zero access to billing data without authorized account
+  if (!authSession) {
+    return (
+      <>
+        <LoginScreen />
+        <div className="no-print fixed bottom-4 right-3 sm:right-5 z-50 space-y-2 max-w-sm">
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              className={`px-3.5 py-2.5 rounded-xl shadow-lg text-xs font-medium flex items-center justify-between gap-3 border ${
+                toast.tone === 'success'
+                  ? 'bg-[#166534] text-white border-[#15803D]'
+                  : toast.tone === 'error'
+                    ? 'bg-[#991B1B] text-white border-[#B91C1C]'
+                    : 'bg-[#1A1714] text-white border-[#332E28]'
+              }`}
+            >
+              <span>{toast.text}</span>
+              <button type="button" onClick={() => dismissToast(toast.id)} className="opacity-75 hover:opacity-100 shrink-0">
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </>
     );
   }
 
   const syncLabel = !isOnline
     ? outbox.length > 0
-      ? `${t.common.offline} (${outbox.length} ${t.common.pending})`
+      ? `${t.common.offline} (${outbox.length})`
       : t.common.offline
-    : !syncMeta.cloudEmail
-      ? t.common.localOnly
-      : syncStatus === 'syncing'
-        ? t.common.syncing
-        : syncStatus === 'error'
-          ? 'Sync Error'
-          : outbox.length > 0
-            ? `${outbox.length} ${t.common.pending}`
-            : t.common.synced;
+    : syncStatus === 'syncing'
+      ? t.common.syncing
+      : syncStatus === 'error'
+        ? 'Sync Error'
+        : outbox.length > 0
+          ? `${outbox.length} ${t.common.pending}`
+          : t.common.synced;
 
   return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-[#F8F5EE] text-[#1A1714]">
+    <div className="h-[100dvh] flex flex-col overflow-hidden md:h-auto md:min-h-screen md:flex-row md:overflow-visible bg-[#F8F5EE] text-[#1A1714]">
       {/* Desktop Left Sidebar */}
       <aside className="no-print hidden md:flex md:flex-col w-60 shrink-0 bg-white border-r border-[#E5DCC5] sticky top-0 h-screen justify-between">
-        <div className="p-4 space-y-5">
+        <div className="p-4 space-y-5 overflow-y-auto">
           <div className="flex items-center gap-3 pb-3.5 border-b border-[#EFE8D6]">
-            <img src={shopLogo} alt="Deep Jewellers" className="w-10 h-10 object-contain shrink-0" />
+            <img
+              src={djEmblem}
+              alt="Deep Jewellers"
+              className="w-10 h-10 rounded-xl object-cover shrink-0 border border-[#D4BC82] shadow-sm"
+            />
             <div className="min-w-0">
               <div className="font-semibold text-sm text-[#1A1714] truncate">Deep Jewellers</div>
               <div className="text-xs text-[#736A5B] truncate">Ramgarh, Sonbhadra</div>
@@ -228,7 +262,9 @@ export const App: React.FC = () => {
                   onClick={() => setActiveTab(item.id)}
                   className={`w-full h-10 px-3 rounded-lg text-sm font-medium flex items-center gap-2.5 transition ${
                     active
-                      ? 'bg-[#946B1B] text-white shadow-sm'
+                      ? item.id === 'admin'
+                        ? 'bg-[#1A1612] text-[#E6C56F] shadow-sm'
+                        : 'bg-[#946B1B] text-white shadow-sm'
                       : 'text-[#4B4338] hover:bg-[#FAF4E4] hover:text-[#1A1714]'
                   }`}
                 >
@@ -240,8 +276,25 @@ export const App: React.FC = () => {
           </nav>
         </div>
 
-        {/* Sidebar Footer: Language Switch + Live Sync Status */}
+        {/* Sidebar Footer: Account + Language Switch + Live Sync Status + Sign Out */}
         <div className="p-4 border-t border-[#EFE8D6] space-y-3 text-xs">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#F2ECE0]">
+            <div className="min-w-0">
+              <div className="font-semibold text-[#1A1714] truncate">@{authSession.username}</div>
+              <div className="text-[11px] text-[#736A5B] truncate">
+                {isSuperAdmin ? 'Super Admin' : 'Shop Owner'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="p-1.5 rounded-lg border border-[#E5DCC5] hover:bg-red-50 hover:border-red-200 text-[#5C5446] hover:text-[#B91C1C]"
+              title={t.common.signOut}
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
           <div className="flex items-center justify-between">
             <span className="text-[#736A5B] font-medium">Language</span>
             <div className="flex rounded-lg border border-[#E5DCC5] p-0.5 bg-[#F8F5EE]">
@@ -266,7 +319,7 @@ export const App: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-1">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => setActiveTab('reports')}
@@ -275,7 +328,7 @@ export const App: React.FC = () => {
             >
               {syncStatus === 'error' ? (
                 <AlertCircle className="w-4 h-4 text-[#B91C1C] shrink-0" />
-              ) : isOnline && syncMeta.cloudEmail ? (
+              ) : isOnline ? (
                 <Cloud className="w-4 h-4 text-[#15803D] shrink-0" />
               ) : (
                 <CloudOff className="w-4 h-4 text-[#946B1B] shrink-0" />
@@ -283,11 +336,12 @@ export const App: React.FC = () => {
               <span className={syncStatus === 'error' ? 'text-[#B91C1C]' : 'text-[#4B4338]'}>{syncLabel}</span>
             </button>
 
-            {isOnline && syncMeta.cloudEmail && (
+            {isOnline && (
               <button
                 type="button"
+                disabled={syncStatus === 'syncing'}
                 onClick={() => syncNow({ silent: false })}
-                className="p-1.5 rounded-lg hover:bg-[#FAF4E4] text-[#946B1B]"
+                className="p-1.5 rounded-lg hover:bg-[#FAF4E4] text-[#946B1B] disabled:opacity-50"
                 title={t.common.syncNow}
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
@@ -297,49 +351,59 @@ export const App: React.FC = () => {
         </div>
       </aside>
 
-      {/* Main Column */}
-      <main className="flex-1 min-w-0 pb-20 md:pb-8">
-        {/* Mobile Header (Safe-Area Aware) */}
-        <header className="no-print md:hidden sticky top-0 z-30 bg-white border-b border-[#E5DCC5] safe-top">
-          <div className="h-13 px-3 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <img src={shopLogo} alt="DJ" className="w-8 h-8 object-contain shrink-0" />
-              <span className="font-semibold text-sm text-[#1A1714] truncate">Deep Jewellers</span>
-            </div>
-
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => (isOnline && syncMeta.cloudEmail ? syncNow({ silent: false }) : setActiveTab('reports'))}
-                className={`h-7 px-2 rounded-full text-[11px] font-medium flex items-center gap-1 border ${
-                  syncStatus === 'error'
-                    ? 'bg-red-50 border-red-200 text-[#B91C1C]'
-                    : isOnline && syncMeta.cloudEmail
-                      ? 'bg-emerald-50 border-emerald-200 text-[#15803D]'
-                      : 'bg-[#FAF4E4] border-[#E5DCC5] text-[#6B4E12]'
-                }`}
-              >
-                {syncStatus === 'syncing' ? (
-                  <RefreshCw className="w-3 h-3 animate-spin" />
-                ) : isOnline && syncMeta.cloudEmail ? (
-                  <Cloud className="w-3 h-3" />
-                ) : (
-                  <CloudOff className="w-3 h-3" />
-                )}
-                <span>{syncLabel}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setUiLang(uiLang === 'en' ? 'hi' : 'en')}
-                className="h-7 px-2 rounded-lg border border-[#E5DCC5] bg-[#F8F5EE] text-[11px] font-semibold text-[#4B4338]"
-              >
-                {uiLang === 'en' ? 'हिं' : 'EN'}
-              </button>
+      {/* Mobile Top Header (Shrink-0 inside 100dvh flex shell -> zero status bar overlap) */}
+      <header className="no-print md:hidden shrink-0 z-30 bg-white border-b border-[#E5DCC5]">
+        <div className="h-13 px-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <img
+              src={djEmblem}
+              alt="DJ"
+              className="w-8 h-8 rounded-lg object-cover shrink-0 border border-[#D4BC82]"
+            />
+            <div className="min-w-0 leading-tight">
+              <div className="font-semibold text-sm text-[#1A1714] truncate">Deep Jewellers</div>
+              {isSuperAdmin && (
+                <div className="text-[10px] font-semibold text-[#946B1B] uppercase tracking-wider">Super Admin</div>
+              )}
             </div>
           </div>
-        </header>
 
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              disabled={syncStatus === 'syncing'}
+              onClick={() => (isOnline ? syncNow({ silent: false }) : setActiveTab('reports'))}
+              className={`h-7 px-2 rounded-full text-[11px] font-medium flex items-center gap-1 border ${
+                syncStatus === 'error'
+                  ? 'bg-red-50 border-red-200 text-[#B91C1C]'
+                  : isOnline
+                    ? 'bg-emerald-50 border-emerald-200 text-[#15803D]'
+                    : 'bg-[#FAF4E4] border-[#E5DCC5] text-[#6B4E12]'
+              }`}
+            >
+              {syncStatus === 'syncing' ? (
+                <RefreshCw className="w-3 h-3 animate-spin" />
+              ) : isOnline ? (
+                <Cloud className="w-3 h-3" />
+              ) : (
+                <CloudOff className="w-3 h-3" />
+              )}
+              <span className="max-w-[78px] truncate">{syncLabel}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setUiLang(uiLang === 'en' ? 'hi' : 'en')}
+              className="h-7 px-2 rounded-lg border border-[#E5DCC5] bg-[#F8F5EE] text-[11px] font-semibold text-[#4B4338]"
+            >
+              {uiLang === 'en' ? 'हिं' : 'EN'}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Scrollable Column */}
+      <main className="flex-1 min-w-0 overflow-y-auto overscroll-contain md:overflow-visible">
         {/* Update Banner */}
         {updateBanner && (
           <div className="no-print mx-3 sm:mx-6 mt-3 px-3.5 py-2.5 rounded-xl bg-[#15803D] text-white flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -370,18 +434,19 @@ export const App: React.FC = () => {
         )}
 
         {/* Active Screen */}
-        <div className="no-print max-w-6xl mx-auto px-3 py-4 sm:px-5 sm:py-5 lg:px-6">
+        <div className="no-print max-w-6xl mx-auto px-3 py-3.5 pb-6 sm:px-5 sm:py-5 lg:px-6">
           {activeTab === 'home' && <HomeDashboard onQuickStartBill={handleQuickStartBill} />}
           {activeTab === 'new-bill' && <NewBillPage initialType={newBillMode} />}
           {activeTab === 'bills' && <BillsListPage />}
           {activeTab === 'customers' && <CustomersPage />}
           {activeTab === 'reports' && <ReportsSettingsPage />}
+          {activeTab === 'admin' && isSuperAdmin && <SuperAdminPage />}
         </div>
       </main>
 
-      {/* Mobile Bottom Navigation Bar (Safe-Area Aware) */}
-      <nav className="no-print md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white border-t border-[#E5DCC5] safe-bottom shadow-[0_-2px_10px_rgba(0,0,0,0.05)]">
-        <div className="grid grid-cols-5 px-1 py-1.5">
+      {/* Mobile Bottom Navigation Bar (Non-fixed shrink-0 -> never clips under Android nav bar or keyboard!) */}
+      <nav className="no-print md:hidden shrink-0 z-30 bg-white border-t border-[#E5DCC5] shadow-[0_-2px_8px_rgba(0,0,0,0.04)]">
+        <div className={`grid ${isSuperAdmin ? 'grid-cols-6' : 'grid-cols-5'} px-1 py-1.5`}>
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -390,11 +455,11 @@ export const App: React.FC = () => {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex flex-col items-center justify-center py-1 rounded-lg gap-0.5 text-[11px] font-medium ${
+                className={`flex flex-col items-center justify-center py-1 rounded-lg gap-0.5 text-[11px] font-medium min-w-0 ${
                   active ? 'text-[#946B1B]' : 'text-[#736A5B]'
                 }`}
               >
-                <Icon className={`w-5 h-5 ${active ? 'stroke-[2.25]' : ''}`} />
+                <Icon className={`w-5 h-5 shrink-0 ${active ? 'stroke-[2.25]' : ''}`} />
                 <span className="truncate max-w-full px-0.5">{item.shortLabel}</span>
               </button>
             );
@@ -405,7 +470,7 @@ export const App: React.FC = () => {
       <InvoicePreviewModal bill={previewBill} onClose={() => setPreviewBillId(null)} />
 
       {/* Crisp Toast Notifications */}
-      <div className="no-print fixed bottom-20 md:bottom-5 right-3 sm:right-5 z-50 space-y-2 max-w-sm">
+      <div className="no-print fixed bottom-16 md:bottom-5 right-3 sm:right-5 z-50 space-y-2 max-w-sm">
         {toasts.map((toast) => (
           <div
             key={toast.id}

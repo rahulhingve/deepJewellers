@@ -11,11 +11,13 @@ export interface UiStrings {
     bills: string;
     customers: string;
     reports: string;
+    admin: string;
     shortHome: string;
     shortNewBill: string;
     shortBills: string;
     shortCustomers: string;
     shortReports: string;
+    shortAdmin: string;
   };
   common: {
     save: string;
@@ -40,6 +42,7 @@ export interface UiStrings {
     savePdf: string;
     whatsappPdf: string;
     optional: string;
+    signOut: string;
   };
   home: {
     newInvoice: string;
@@ -162,11 +165,13 @@ export const UI_COPY: Record<UiLanguage, UiStrings> = {
       bills: 'Invoices',
       customers: 'Customers',
       reports: 'Reports & Settings',
+      admin: 'Super Admin',
       shortHome: 'Home',
       shortNewBill: 'New Bill',
       shortBills: 'Bills',
       shortCustomers: 'Khata',
       shortReports: 'Settings',
+      shortAdmin: 'Admin',
     },
     common: {
       save: 'Save',
@@ -191,6 +196,7 @@ export const UI_COPY: Record<UiLanguage, UiStrings> = {
       savePdf: 'Save PDF',
       whatsappPdf: 'WhatsApp PDF',
       optional: 'Optional',
+      signOut: 'Sign Out',
     },
     home: {
       newInvoice: 'New Bill',
@@ -294,8 +300,8 @@ export const UI_COPY: Record<UiLanguage, UiStrings> = {
       saveAllSettings: 'Save Settings',
       cloudSyncTitle: 'Live Cloud Sync (Windows & Android)',
       cloudConnectedAs: 'Connected',
-      signIn: 'Connect Shop',
-      signOut: 'Disconnect',
+      signIn: 'Sign In',
+      signOut: 'Sign Out',
       backupTitle: 'Backup & Restore (Downloads Folder)',
       backupDesc: 'Save a timestamped backup file to your Downloads folder or restore safely without losing newer bills.',
       downloadBackup: 'Download Backup',
@@ -311,11 +317,13 @@ export const UI_COPY: Record<UiLanguage, UiStrings> = {
       bills: 'सभी बिल',
       customers: 'ग्राहक व उधार',
       reports: 'रिपोर्ट व सेटिंग्स',
+      admin: 'सुपर एडमिन',
       shortHome: 'होम',
       shortNewBill: 'नया बिल',
       shortBills: 'बिल',
       shortCustomers: 'खाता',
       shortReports: 'सेटिंग्स',
+      shortAdmin: 'एडमिन',
     },
     common: {
       save: 'सेव करें',
@@ -340,6 +348,7 @@ export const UI_COPY: Record<UiLanguage, UiStrings> = {
       savePdf: 'PDF सेव',
       whatsappPdf: 'WhatsApp PDF',
       optional: 'वैकल्पिक',
+      signOut: 'लॉग आउट',
     },
     home: {
       newInvoice: 'नया बिल',

@@ -8,6 +8,56 @@ export type PaperSize = 'a4' | 'a5' | 'a4_2up';
 export type PrintTheme = 'gold' | 'bw';
 export type AppLang = 'en' | 'hi' | 'bilingual';
 export type DevicePlatform = 'windows' | 'android' | 'web';
+export type UserRole = 'super_admin' | 'shop_owner';
+export type RowSyncState = 'pending' | 'synced';
+
+export interface AuthSessionInfo {
+  userId: string;
+  username: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  shopId: string;
+  isActive: boolean;
+}
+
+export interface ShopUserProfile {
+  userId: string;
+  username: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  shopId: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BillArchiveEntry {
+  archiveId: number;
+  shopId: string;
+  billId: string;
+  billNo: string;
+  eventType: string;
+  actorEmail: string;
+  reason: string;
+  oldPayload: BillRecord | null;
+  newPayload: BillRecord | null;
+  createdAt: string;
+}
+
+export interface AdminLogEntry {
+  id: number;
+  shopId: string;
+  adminEmail: string;
+  action: string;
+  targetId: string;
+  targetLabel: string;
+  reason: string;
+  beforeJson: unknown;
+  afterJson: unknown;
+  createdAt: string;
+}
 
 export interface ShopProfile {
   id: string;
@@ -82,6 +132,7 @@ export interface Customer {
   updatedAt: string;
   deletedAt: string | null;
   version: number;
+  syncState?: RowSyncState;
 }
 
 export interface BillItemInput {
@@ -159,6 +210,7 @@ export interface PaymentEntry {
   updatedAt: string;
   deletedAt: string | null;
   version: number;
+  syncState?: RowSyncState;
 }
 
 export interface BillSnapshot {
@@ -234,6 +286,7 @@ export interface BillRecord {
   updatedAt: string;
   deletedAt: string | null;
   version: number;
+  syncState?: RowSyncState;
 }
 
 export interface SyncOutboxItem {
@@ -261,4 +314,5 @@ export interface SyncMeta {
   lastPulledAt: string | null;
   cloudEmail: string | null;
   shopUserId: string | null;
+  authSession: AuthSessionInfo | null;
 }

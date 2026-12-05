@@ -30,6 +30,7 @@ const DEFAULT_SYNC_META: SyncMeta = {
   lastPulledAt: null,
   cloudEmail: null,
   shopUserId: null,
+  authSession: null,
 };
 
 export function createEmptyDatabase(): PersistedDatabase {
@@ -271,6 +272,13 @@ export async function persistDatabase(data: PersistedDatabase): Promise<void> {
       await putKv(db, 'backupLogs', data.backupLogs);
       await putKv(db, 'syncMeta', data.syncMeta);
 
+      const keepCustIds = new Set(data.customers.map((c) => c.id));
+      const existingCusts = await db.select<{ id: string }[]>('SELECT id FROM customers');
+      for (const row of existingCusts) {
+        if (!keepCustIds.has(row.id)) {
+          await db.execute('DELETE FROM customers WHERE id = $1', [row.id]);
+        }
+      }
       for (const c of data.customers) {
         await db.execute(
           `INSERT INTO customers (id, name, phone, payload_json, updated_at, deleted_at)
@@ -285,6 +293,13 @@ export async function persistDatabase(data: PersistedDatabase): Promise<void> {
         );
       }
 
+      const keepBillIds = new Set(data.bills.map((b) => b.id));
+      const existingBills = await db.select<{ id: string }[]>('SELECT id FROM bills');
+      for (const row of existingBills) {
+        if (!keepBillIds.has(row.id)) {
+          await db.execute('DELETE FROM bills WHERE id = $1', [row.id]);
+        }
+      }
       for (const b of data.bills) {
         await db.execute(
           `INSERT INTO bills (id, bill_no, bill_date, customer_id, status, payload_json, updated_at, deleted_at)
@@ -301,6 +316,13 @@ export async function persistDatabase(data: PersistedDatabase): Promise<void> {
         );
       }
 
+      const keepPayIds = new Set(data.payments.map((p) => p.id));
+      const existingPays = await db.select<{ id: string }[]>('SELECT id FROM payments');
+      for (const row of existingPays) {
+        if (!keepPayIds.has(row.id)) {
+          await db.execute('DELETE FROM payments WHERE id = $1', [row.id]);
+        }
+      }
       for (const p of data.payments) {
         await db.execute(
           `INSERT INTO payments (id, bill_id, customer_id, paid_at, payload_json, updated_at, deleted_at)

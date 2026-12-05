@@ -1103,7 +1103,7 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
             {billType !== 'estimate' && (
               <div className="space-y-2.5">
                 <label className="block text-xs font-medium text-[#5C5446]">{t.newBill.paymentMode}</label>
-                <div className="grid grid-cols-5 gap-1">
+                <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
                   {(
                     [
                       { id: 'cash', label: 'Cash' },
@@ -1120,7 +1120,7 @@ export const NewBillPage: React.FC<NewBillPageProps> = ({ initialType = 'invoice
                         setPaymentMode(pm.id);
                         setCustomPaidRs('');
                       }}
-                      className={`h-8 rounded-lg text-xs font-medium border transition ${
+                      className={`h-9 rounded-lg text-xs font-medium border transition ${
                         paymentMode === pm.id
                           ? 'bg-[#946B1B] border-[#946B1B] text-white'
                           : 'bg-white border-[#DDD2B8] text-[#5C5446] hover:bg-[#FAF4E4]'

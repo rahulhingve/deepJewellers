@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type {
+  AuthSessionInfo,
   BackupRecord,
   BillItemInput,
   BillRecord,
@@ -19,13 +20,20 @@ import type {
 import { calculateBill, formatRupees, getFinancialYear } from '@/lib/calc';
 import { computeBillHash } from '@/lib/crypto';
 import { createEmptyDatabase, loadDatabase, persistDatabase, type PersistedDatabase } from '@/lib/db/storage';
+import { type UiLanguage } from '@/lib/i18n';
 import { fetchLiveIndianMetalRates } from '@/lib/liveRates';
 import { getDevicePlatform } from '@/lib/platform';
-import { mergeDatabasesConflictFree, runTwoWaySync } from '@/lib/sync/supabaseSync';
-import { UI_COPY, type UiLanguage } from '@/lib/i18n';
+import {
+  DEFAULT_SHOP_ID,
+  fetchCurrentAuthProfile,
+  loginWithIdentifier,
+  mergeDatabasesConflictFree,
+  runTelegramSync,
+  signOutCloud,
+} from '@/lib/sync/supabaseSync';
 import { uuidv7 } from '@/lib/uuid';
 
-export type NavTab = 'home' | 'new-bill' | 'bills' | 'customers' | 'reports';
+export type NavTab = 'home' | 'new-bill' | 'bills' | 'customers' | 'reports' | 'admin';
 
 export interface ToastMessage {
   id: string;
@@ -56,6 +64,7 @@ export interface CreateBillPayload {
 
 interface AppState {
   ready: boolean;
+  authSession: AuthSessionInfo | null;
   activeTab: NavTab;
   uiLang: UiLanguage;
   shopProfile: ShopProfile;
@@ -76,6 +85,8 @@ interface AppState {
   toasts: ToastMessage[];
 
   init: () => Promise<void>;
+  signIn: (identifier: string, password: string) => Promise<AuthSessionInfo>;
+  signOut: () => Promise<void>;
   setActiveTab: (tab: NavTab) => void;
   setUiLang: (lang: UiLanguage) => void;
   setPreviewBillId: (billId: string | null) => void;
@@ -104,12 +115,16 @@ interface AppState {
   }) => Promise<void>;
   verifyBillHashChain: () => Promise<{ valid: boolean; checked: number; brokenBillNos: string[] }>;
 
-  syncNow: (options?: { silent?: boolean; fullPush?: boolean; fullPull?: boolean }) => Promise<void>;
-  setCloudAccount: (email: string | null, userId: string | null) => Promise<void>;
+  syncNow: (options?: { silent?: boolean }) => Promise<void>;
   recordBackupLog: (entry: Omit<BackupRecord, 'id' | 'createdAt'>) => Promise<void>;
   getExportDatabase: () => PersistedDatabase;
-  restoreMergeDatabase: (incoming: Partial<PersistedDatabase>) => Promise<{ addedBills: number; addedCustomers: number }>;
+  restoreMergeDatabase: (
+    incoming: Partial<PersistedDatabase>
+  ) => Promise<{ addedBills: number; addedCustomers: number }>;
 }
+
+// Strict in-flight mutex outside React state to guarantee ZERO overlapping or looping syncs
+let syncMutex = false;
 
 function snapshotStateToDb(s: AppState): PersistedDatabase {
   return {
@@ -121,7 +136,12 @@ function snapshotStateToDb(s: AppState): PersistedDatabase {
     payments: s.payments,
     outbox: s.outbox,
     backupLogs: s.backupLogs,
-    syncMeta: s.syncMeta,
+    syncMeta: {
+      ...s.syncMeta,
+      authSession: s.authSession,
+      cloudEmail: s.authSession?.email || null,
+      shopUserId: s.authSession?.userId || null,
+    },
   };
 }
 
@@ -175,6 +195,7 @@ const empty = createEmptyDatabase();
 
 export const useAppStore = create<AppState>((set, get) => ({
   ready: false,
+  authSession: null,
   activeTab: 'home',
   uiLang: 'en',
   shopProfile: empty.shopProfile,
@@ -196,8 +217,28 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   init: async () => {
     const db = await loadDatabase();
+    let activeAuth: AuthSessionInfo | null = db.syncMeta.authSession || null;
+
+    // If online, refresh auth profile & role cleanly from Supabase (offline grace keeps cached session!)
+    if (typeof navigator !== 'undefined' && navigator.onLine) {
+      try {
+        const liveProfile = await fetchCurrentAuthProfile();
+        if (liveProfile) {
+          if (!liveProfile.isActive) {
+            await signOutCloud();
+            activeAuth = null;
+          } else {
+            activeAuth = liveProfile;
+          }
+        }
+      } catch {
+        // Keep cached offline session if network hiccups
+      }
+    }
+
     set({
       ready: true,
+      authSession: activeAuth,
       shopProfile: db.shopProfile,
       dailyRates: db.dailyRates,
       presets: db.presets,
@@ -206,12 +247,59 @@ export const useAppStore = create<AppState>((set, get) => ({
       payments: db.payments,
       outbox: db.outbox,
       backupLogs: db.backupLogs,
-      syncMeta: db.syncMeta,
+      syncMeta: {
+        ...db.syncMeta,
+        authSession: activeAuth,
+        cloudEmail: activeAuth?.email || null,
+        shopUserId: activeAuth?.userId || null,
+      },
       uiLang: db.shopProfile.defaultInvoiceLang === 'hi' ? 'hi' : 'en',
       syncStatus: typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'idle',
     });
-    // Ensure i18n dictionary is referenced cleanly
-    void UI_COPY;
+
+    if (activeAuth) {
+      await persistDatabase(snapshotStateToDb(get()));
+    }
+  },
+
+  signIn: async (identifier, password) => {
+    const profile = await loginWithIdentifier(identifier, password);
+    set((s) => ({
+      authSession: profile,
+      activeTab: 'home',
+      syncMeta: {
+        ...s.syncMeta,
+        authSession: profile,
+        cloudEmail: profile.email,
+        shopUserId: profile.userId,
+      },
+    }));
+    await persistDatabase(snapshotStateToDb(get()));
+    // Immediately reconcile cleanly with Supabase truth (ZERO zombie push of old cached data!)
+    await get().syncNow({ silent: true });
+    return profile;
+  },
+
+  signOut: async () => {
+    await signOutCloud();
+    const fresh = createEmptyDatabase();
+    set({
+      authSession: null,
+      activeTab: 'home',
+      bills: [],
+      customers: [],
+      payments: [],
+      outbox: [],
+      shopProfile: fresh.shopProfile,
+      dailyRates: fresh.dailyRates,
+      presets: fresh.presets,
+      syncMeta: fresh.syncMeta,
+      syncStatus: 'idle',
+      syncMessage: '',
+      previewBillId: null,
+      settingsUnlockedUntil: 0,
+    });
+    await persistDatabase(fresh);
   },
 
   setActiveTab: (tab) => set({ activeTab: tab }),
@@ -225,7 +313,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     set((s) => ({ toasts: [...s.toasts.slice(-3), { id, text, tone }] }));
     setTimeout(() => {
       set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
-    }, 4000);
+    }, 4200);
   },
 
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
@@ -239,7 +327,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const nextOutbox = enqueue(get().outbox, 'shop_profile', updated.id, updated);
     set({ shopProfile: updated, outbox: nextOutbox });
     await persistDatabase(snapshotStateToDb(get()));
-    if (get().syncMeta.cloudEmail && navigator.onLine) {
+    if (get().authSession && navigator.onLine) {
       void get().syncNow({ silent: true });
     }
   },
@@ -254,7 +342,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     const nextOutbox = enqueue(get().outbox, 'daily_rates', updated.id, updated);
     set({ dailyRates: updated, outbox: nextOutbox });
     await persistDatabase(snapshotStateToDb(get()));
-    if (get().syncMeta.cloudEmail && navigator.onLine) {
+    if (get().authSession && navigator.onLine) {
       void get().syncNow({ silent: true });
     }
   },
@@ -282,18 +370,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ dailyRates: updated, outbox: nextOutbox, fetchingRates: false });
       await persistDatabase(snapshotStateToDb(get()));
       if (!silent) {
-        get().notify(
-          `Live Gold, Silver & Platinum rates updated! (USD/INR ₹${live.usdToInr.toFixed(2)})`,
-          'success'
-        );
+        get().notify(`Live bullion rates updated (USD/INR ₹${live.usdToInr.toFixed(2)}).`, 'success');
       }
     } catch (err) {
       set({ fetchingRates: false });
       if (!silent) {
-        get().notify(
-          err instanceof Error ? err.message : 'Live rate fetch nahi ho paya — manual rate use kar sakte hain.',
-          'error'
-        );
+        get().notify(err instanceof Error ? err.message : 'Unable to fetch live rates.', 'error');
       }
     }
   },
@@ -306,12 +388,27 @@ export const useAppStore = create<AppState>((set, get) => ({
     const nextOutbox = enqueue(get().outbox, 'preset', full.id, full);
     set({ presets: nextPresets, outbox: nextOutbox });
     await persistDatabase(snapshotStateToDb(get()));
+    if (get().authSession && navigator.onLine) {
+      void get().syncNow({ silent: true });
+    }
   },
 
   deletePreset: async (presetId) => {
+    const target = get().presets.find((p) => p.id === presetId);
     const nextPresets = get().presets.filter((p) => p.id !== presetId);
-    set({ presets: nextPresets });
+    let nextOutbox = get().outbox;
+    if (target) {
+      nextOutbox = enqueue(nextOutbox, 'preset', target.id, {
+        ...target,
+        deletedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+    }
+    set({ presets: nextPresets, outbox: nextOutbox });
     await persistDatabase(snapshotStateToDb(get()));
+    if (get().authSession && navigator.onLine) {
+      void get().syncNow({ silent: true });
+    }
   },
 
   upsertCustomer: async (custInput) => {
@@ -339,6 +436,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         notes: custInput.notes?.trim() ?? existing.notes,
         updatedAt: now,
         version: existing.version + 1,
+        syncState: 'pending',
       };
       nextCustomers = get().customers.map((c) => (c.id === saved.id ? saved : c));
     } else {
@@ -354,6 +452,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         updatedAt: now,
         deletedAt: null,
         version: 1,
+        syncState: 'pending',
       };
       nextCustomers = [saved, ...get().customers];
     }
@@ -370,7 +469,6 @@ export const useAppStore = create<AppState>((set, get) => ({
     const fyYear = getFinancialYear(payload.billDate);
     const billNo = computeNextBillNo(state.bills, state.shopProfile, payload.billType, fyYear);
 
-    // Ensure customer exists cleanly in directory
     let customerId = payload.customerId;
     const cleanCustomerName = payload.customerName.trim() || 'Walk-in Customer';
     if (cleanCustomerName !== 'Walk-in Customer') {
@@ -404,17 +502,16 @@ export const useAppStore = create<AppState>((set, get) => ({
 
     const paymentSummary =
       payload.billType === 'estimate'
-        ? "Estimate Only • Valid for Today's Gold Rate"
+        ? "Estimate Only • Valid for Today's Rate"
         : balancePaise === 0
           ? `Paid (${payload.paymentMode.toUpperCase()}): ${formatRupees(paidPaise)}`
           : paidPaise === 0
             ? `Udhaar (Credit): ${formatRupees(balancePaise)}`
-            : `Paid: ${formatRupees(paidPaise)} (${payload.paymentMode.toUpperCase()}) • Udhaar: ${formatRupees(balancePaise)}`;
+            : `Paid: ${formatRupees(paidPaise)} • Due: ${formatRupees(balancePaise)}`;
 
-    // Freeze complete shop + rate snapshot at bill creation time!
     const sp = get().shopProfile;
     const snapshot: BillSnapshot = {
-      templateVersion: 1,
+      templateVersion: 2,
       shop: {
         shopName: sp.shopName,
         subtitle: sp.subtitle,
@@ -502,9 +599,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       updatedAt: now,
       deletedAt: null,
       version: 1,
+      syncState: 'pending',
     };
 
-    // Record initial payment entries (skip for estimates & pure udhaar)
     const newPayments: PaymentEntry[] = [];
     if (payload.billType !== 'estimate' && paidPaise > 0) {
       if (payload.paymentMode === 'split' && payload.splitBreakdown?.length) {
@@ -524,6 +621,7 @@ export const useAppStore = create<AppState>((set, get) => ({
               updatedAt: now,
               deletedAt: null,
               version: 1,
+              syncState: 'pending',
             });
           }
         }
@@ -546,6 +644,7 @@ export const useAppStore = create<AppState>((set, get) => ({
           updatedAt: now,
           deletedAt: null,
           version: 1,
+          syncState: 'pending',
         });
       }
     }
@@ -563,8 +662,7 @@ export const useAppStore = create<AppState>((set, get) => ({
     });
     await persistDatabase(snapshotStateToDb(get()));
 
-    // Trigger immediate live cloud sync if connected & online
-    if (get().syncMeta.cloudEmail && navigator.onLine) {
+    if (get().authSession && navigator.onLine) {
       void get().syncNow({ silent: true });
     }
     return bill;
@@ -603,11 +701,12 @@ export const useAppStore = create<AppState>((set, get) => ({
     const updated: BillRecord = {
       ...target,
       status: 'cancelled',
-      cancelReason: reason.trim() || 'Cancelled by owner',
+      cancelReason: reason.trim() || 'Cancelled',
       cancelledAt: now,
       balancePaise: 0,
       updatedAt: now,
       version: target.version + 1,
+      syncState: 'pending',
     };
     const nextOutbox = enqueue(get().outbox, 'bill', updated.id, updated);
     set({
@@ -615,7 +714,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       outbox: nextOutbox,
     });
     await persistDatabase(snapshotStateToDb(get()));
-    if (get().syncMeta.cloudEmail && navigator.onLine) {
+    if (get().authSession && navigator.onLine) {
       void get().syncNow({ silent: true });
     }
   },
@@ -634,21 +733,23 @@ export const useAppStore = create<AppState>((set, get) => ({
       amountPaise: cleanAmt,
       reference: (reference || '').trim(),
       paidAt: now,
-      notes: (notes || 'Udhaar Payment Received').trim(),
+      notes: (notes || 'Ledger Payment').trim(),
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
       version: 1,
+      syncState: 'pending',
     };
 
     let nextOutbox = enqueue(get().outbox, 'payment', payment.id, payment);
-    let nextBills = get().bills;
-
-    // Apply payment to specific bill, or oldest unpaid bills for this customer
     let remaining = cleanAmt;
-    nextBills = nextBills.map((b) => {
+    const nextBills = get().bills.map((b) => {
       if (remaining <= 0 || b.status !== 'final' || b.balancePaise <= 0) return b;
-      const matchesBill = billId ? b.id === billId : customerId ? b.customerId === customerId : b.customerName === customerName;
+      const matchesBill = billId
+        ? b.id === billId
+        : customerId
+          ? b.customerId === customerId
+          : b.customerName === customerName;
       if (!matchesBill) return b;
       const apply = Math.min(remaining, b.balancePaise);
       remaining -= apply;
@@ -661,9 +762,10 @@ export const useAppStore = create<AppState>((set, get) => ({
         paymentSummary:
           newBal === 0
             ? `Paid Full: ${formatRupees(newPaid)}`
-            : `Paid: ${formatRupees(newPaid)} • Balance Udhaar: ${formatRupees(newBal)}`,
+            : `Paid: ${formatRupees(newPaid)} • Due: ${formatRupees(newBal)}`,
         updatedAt: now,
         version: b.version + 1,
+        syncState: 'pending',
       };
       nextOutbox = enqueue(nextOutbox, 'bill', updatedBill.id, updatedBill);
       return updatedBill;
@@ -675,13 +777,12 @@ export const useAppStore = create<AppState>((set, get) => ({
       outbox: nextOutbox,
     });
     await persistDatabase(snapshotStateToDb(get()));
-    if (get().syncMeta.cloudEmail && navigator.onLine) {
+    if (get().authSession && navigator.onLine) {
       void get().syncNow({ silent: true });
     }
   },
 
   verifyBillHashChain: async () => {
-    // Bills are stored newest-first; validate oldest -> newest
     const ordered = [...get().bills].reverse();
     const brokenBillNos: string[] = [];
     for (const b of ordered) {
@@ -706,23 +807,26 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   syncNow: async (options = {}) => {
-    const { silent = false, fullPush = false, fullPull = false } = options;
-    if (get().syncStatus === 'syncing') return;
+    const { silent = false } = options;
+    if (syncMutex || !get().authSession) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      set({ syncStatus: 'offline', syncMessage: 'Offline — queued for auto-sync' });
+      set({ syncStatus: 'offline', syncMessage: 'Offline — waiting for internet' });
       return;
     }
+
+    syncMutex = true;
     set({ syncStatus: 'syncing', syncMessage: 'Syncing...' });
     try {
-      const result = await runTwoWaySync(snapshotStateToDb(get()), { fullPush, fullPull });
+      const shopId = get().authSession?.shopId || DEFAULT_SHOP_ID;
+      const result = await runTelegramSync(snapshotStateToDb(get()), shopId);
       const cur = get();
       set({
-        shopProfile: result.merged.shopProfile || cur.shopProfile,
-        dailyRates: result.merged.dailyRates || cur.dailyRates,
-        presets: result.merged.presets || cur.presets,
-        customers: result.merged.customers || cur.customers,
-        bills: result.merged.bills || cur.bills,
-        payments: result.merged.payments || cur.payments,
+        shopProfile: result.reconciled.shopProfile || cur.shopProfile,
+        dailyRates: result.reconciled.dailyRates || cur.dailyRates,
+        presets: result.reconciled.presets || cur.presets,
+        customers: result.reconciled.customers,
+        bills: result.reconciled.bills,
+        payments: result.reconciled.payments,
         outbox: result.remainingOutbox,
         syncMeta: {
           ...cur.syncMeta,
@@ -734,30 +838,26 @@ export const useAppStore = create<AppState>((set, get) => ({
           ? result.lastError
           : result.remainingOutbox.length
             ? `${result.remainingOutbox.length} pending`
-            : `Synced (${result.pushedCount}↑ ${result.pulledCount}↓)`,
+            : 'Synced',
       });
       await persistDatabase(snapshotStateToDb(get()));
       if (!silent) {
         if (result.lastError) {
           get().notify(result.lastError, 'error');
         } else {
-          get().notify(`Synced (${result.pushedCount} uploaded, ${result.pulledCount} received)`, 'success');
+          get().notify(`Synced (${result.pushedCount} sent • ${result.reconciled.bills.length} live bills).`, 'success');
         }
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Sync failed';
-      set({ syncStatus: 'error', syncMessage: msg });
-      if (!silent) {
-        get().notify(msg, 'error');
+      if (msg.includes('suspended') || msg.includes('Session expired')) {
+        await get().signOut();
       }
+      set({ syncStatus: 'error', syncMessage: msg });
+      if (!silent) get().notify(msg, 'error');
+    } finally {
+      syncMutex = false;
     }
-  },
-
-  setCloudAccount: async (email, userId) => {
-    set((s) => ({
-      syncMeta: { ...s.syncMeta, cloudEmail: email, shopUserId: userId },
-    }));
-    await persistDatabase(snapshotStateToDb(get()));
   },
 
   recordBackupLog: async (entry) => {
@@ -774,21 +874,34 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   restoreMergeDatabase: async (incoming) => {
     const current = snapshotStateToDb(get());
-    const { merged, addedBills, addedCustomers } = mergeDatabasesConflictFree(current, incoming);
+    const { merged, addedBills, addedCustomers, newlyAddedBillIds, newlyAddedCustIds } =
+      mergeDatabasesConflictFree(current, incoming);
+
+    let nextOutbox = merged.outbox;
+    for (const id of newlyAddedBillIds) {
+      const bill = merged.bills.find((b) => b.id === id);
+      if (bill) nextOutbox = enqueue(nextOutbox, 'bill', bill.id, bill);
+    }
+    for (const id of newlyAddedCustIds) {
+      const cust = merged.customers.find((c) => c.id === id);
+      if (cust) nextOutbox = enqueue(nextOutbox, 'customer', cust.id, cust);
+    }
+
+    const finalDb: PersistedDatabase = { ...merged, outbox: nextOutbox };
     set({
-      shopProfile: merged.shopProfile,
-      dailyRates: merged.dailyRates,
-      presets: merged.presets,
-      customers: merged.customers,
-      bills: merged.bills,
-      payments: merged.payments,
-      outbox: merged.outbox,
-      backupLogs: merged.backupLogs,
-      syncMeta: merged.syncMeta,
+      shopProfile: finalDb.shopProfile,
+      dailyRates: finalDb.dailyRates,
+      presets: finalDb.presets,
+      customers: finalDb.customers,
+      bills: finalDb.bills,
+      payments: finalDb.payments,
+      outbox: finalDb.outbox,
+      backupLogs: finalDb.backupLogs,
+      syncMeta: finalDb.syncMeta,
     });
-    await persistDatabase(merged);
-    if (get().syncMeta.cloudEmail && navigator.onLine) {
-      void get().syncNow({ silent: true, fullPush: true });
+    await persistDatabase(finalDb);
+    if (get().authSession && navigator.onLine) {
+      void get().syncNow({ silent: true });
     }
     return { addedBills, addedCustomers };
   },
